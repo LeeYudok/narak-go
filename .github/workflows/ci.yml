@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,29 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version-file: go.mod
+          cache: false
+      - name: Run buildcheck
+        run: go run ./scripts/go/buildcheck -base-ref origin/main
+
+  buildcheck-rocky:
+    runs-on: ubuntu-latest
+    container:
+      image: rockylinux/rockylinux:9.8
+      env:
+        # The image defines no PATH, so setup-go would leave only its own directory in it.
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    steps:
+      - name: Install tools
+        run: dnf install -y git tar gzip
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
           cache: false
       - name: Run buildcheck
         run: go run ./scripts/go/buildcheck -base-ref origin/main
