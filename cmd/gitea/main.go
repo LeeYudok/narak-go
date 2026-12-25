@@ -4,8 +4,8 @@
 //
 // 사용 예:
 //
-//	go run ./cmd/gitea -repo narak -title "개발 이슈" -body "본문"
-//	go run ./cmd/gitea -repo narak -title "이슈" -body-file body.txt
+//	go run ./cmd/gitea -server https://gitea.example.com -repo narak -title "개발 이슈" -body "본문"
+//	go run ./cmd/gitea -server https://gitea.example.com -repo narak -title "이슈" -body-file body.txt
 package main
 
 import (
@@ -22,8 +22,6 @@ import (
 	"narak/internal/gitea"
 )
 
-const defaultServer = "http://192.168.50.67:9993"
-
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "오류:", err)
@@ -34,7 +32,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("gitea", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	server := fs.String("server", defaultServer, "gitea 서버 base URL")
+	server := fs.String("server", "", "gitea 서버 base URL (필수, 예: https://gitea.example.com)")
 	owner := fs.String("owner", "", "저장소 소유자 (비면 credential 사용자명)")
 	repo := fs.String("repo", "", "저장소 이름 (필수)")
 	title := fs.String("title", "", "이슈 제목 (필수)")
@@ -49,6 +47,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	if *title == "" {
 		return fmt.Errorf("-title 은 필수")
+	}
+	if *server == "" {
+		return fmt.Errorf("-server 는 필수")
 	}
 	bodyText, err := resolveBody(*body, *bodyFile)
 	if err != nil {

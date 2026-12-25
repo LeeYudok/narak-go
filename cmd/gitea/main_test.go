@@ -135,6 +135,14 @@ func TestRunGiteaCreateIssueAndErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("missing server fails before credential lookup", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		err := run([]string{"-repo", "r", "-title", "t"}, &stdout, &stderr)
+		if err == nil || !strings.Contains(err.Error(), "-server 는 필수") {
+			t.Errorf("err = %v, want missing server error", err)
+		}
+	})
+
 	t.Run("argument and body validation errors", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cases := []struct {
@@ -144,8 +152,8 @@ func TestRunGiteaCreateIssueAndErrors(t *testing.T) {
 			{"invalid flag", []string{"-bad-flag"}},
 			{"missing repo", []string{"-title", "t"}},
 			{"missing title", []string{"-repo", "r"}},
-			{"both body and body-file", []string{"-repo", "r", "-title", "t", "-body", "a", "-body-file", "b"}},
-			{"missing body-file", []string{"-repo", "r", "-title", "t", "-body-file", filepath.Join(t.TempDir(), "nope.txt")}},
+			{"both body and body-file", []string{"-server", srv.URL, "-repo", "r", "-title", "t", "-body", "a", "-body-file", "b"}},
+			{"missing body-file", []string{"-server", srv.URL, "-repo", "r", "-title", "t", "-body-file", filepath.Join(t.TempDir(), "nope.txt")}},
 			{"invalid server url", []string{"-server", "://bad-url", "-repo", "r", "-title", "t"}},
 		}
 		for _, tc := range cases {
