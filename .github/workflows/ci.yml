@@ -32,9 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: rockylinux/rockylinux:9.8
+      env:
+        # The image defines no PATH, so setup-go would leave only its own directory in it.
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     steps:
       - name: Install base tools
-        shell: /usr/bin/bash -e {0}
         run: dnf install -y --setopt=install_weak_deps=False git tar gzip && dnf clean all
       - uses: actions/checkout@v4
         with:
@@ -43,8 +45,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Run buildcheck
-        shell: /usr/bin/bash -e {0}
+      - name: Fetch base ref and run buildcheck
         run: |
-          export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags origin main:refs/remotes/origin/main
           go run ./scripts/go/buildcheck -base-ref origin/main
