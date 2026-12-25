@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"narak/internal/eqedit"
 	"narak/internal/xlsx/model"
 )
 
@@ -108,6 +109,9 @@ func bodyParagraphBlocks(dec *xml.Decoder, sec string, tableIdx *int) ([]Block, 
 	var blocks []Block
 	inT := false
 	var tbuf strings.Builder
+	eqDepth := 0
+	inScript := false
+	var scriptBuf strings.Builder
 	flush := func() {
 		s := strings.TrimSpace(tbuf.String())
 		tbuf.Reset()
@@ -139,18 +143,42 @@ func bodyParagraphBlocks(dec *xml.Decoder, sec string, tableIdx *int) ([]Block, 
 				}
 				s := sh
 				blocks = append(blocks, Block{Sheet: &s})
+			case "equation":
+				eqDepth++
+			case "script":
+				if eqDepth > 0 {
+					inScript = true
+					scriptBuf.Reset()
+				}
 			case "t":
 				inT = true
 			}
 		case xml.CharData:
-			if inT {
+			if inScript {
+				scriptBuf.Write(t)
+			} else if inT {
 				tbuf.Write(t)
 			}
 		case xml.EndElement:
-			if t.Name.Local == "t" {
+			switch t.Name.Local {
+			case "script":
+				if inScript {
+					inScript = false
+					if md := eqedit.ToInlineMarkdown(scriptBuf.String()); md != "" {
+						if tbuf.Len() > 0 && !strings.HasSuffix(tbuf.String(), " ") {
+							tbuf.WriteByte(' ')
+						}
+						tbuf.WriteString(md)
+					}
+					scriptBuf.Reset()
+				}
+			case "equation":
+				if eqDepth > 0 {
+					eqDepth--
+				}
+			case "t":
 				inT = false
-			}
-			if t.Name.Local == "p" {
+			case "p":
 				pDepth--
 				if pDepth == 0 {
 					flush()
