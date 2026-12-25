@@ -51,7 +51,13 @@ func profileCoverage(r io.Reader) ([3]coverageCounts, error) {
 		return areas, err
 	}
 	for key, block := range blocks {
-		area := classify(path.Dir(strings.TrimPrefix(key, "narak/")))
+		rel := strings.TrimPrefix(key, "narak/")
+		// Exclude vendored Windows-only COM bindings (go-ole) so Windows
+		// matches the Linux/macOS first-party coverage baseline.
+		if strings.HasPrefix(rel, "cmd/internal/ole/") {
+			continue
+		}
+		area := classify(path.Dir(rel))
 		areas[area].total += block.statements
 		if block.covered {
 			areas[area].covered += block.statements

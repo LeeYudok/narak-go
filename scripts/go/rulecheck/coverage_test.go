@@ -14,6 +14,8 @@ narak/internal/filedel/tools.go:10.20,10.30 4 1
 narak/internal/convertmcp/server.go:10.20,10.30 5 0
 narak/internal/gitea/client.go:10.20,10.30 1 1
 narak/cmd/nk/main.go:10.20,10.30 1 1
+narak/cmd/internal/ole/com.go:10.20,10.30 9 0
+narak/cmd/internal/ole/oleutil/oleutil.go:10.20,10.30 5 0
 narak/scripts/go/rulecheck/coverage.go:10.20,10.30 1 1
 `
 
