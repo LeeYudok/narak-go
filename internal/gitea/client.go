@@ -19,7 +19,7 @@ type Issue struct {
 
 // Client 는 gitea API 호출 클라이언트다. 표준 라이브러리만 사용한다.
 type Client struct {
-	Server   string // 예: http://192.168.50.67:9993 (base URL, 끝 슬래시 허용)
+	Server   string // 예: https://gitea.example.com (base URL, 끝 슬래시 허용)
 	User     string // gitea 사용자명
 	Password string // gitea 비밀번호(토큰)
 	HTTP     *http.Client
