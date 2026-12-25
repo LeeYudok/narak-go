@@ -29,7 +29,11 @@ jobs:
 
   buildcheck-rocky:
     runs-on: ubuntu-latest
-    container: rockylinux/rockylinux:9.8
+    container:
+      image: rockylinux/rockylinux:9.8
+      env:
+        # The image defines no PATH, so setup-go would leave only its own directory in it.
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     steps:
       - name: Install tools
         run: dnf install -y git tar gzip
