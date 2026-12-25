@@ -1,0 +1,186 @@
+# Machine-readable companion to AGENTS.md: component graph, commands, policies.
+# Never put secret values here - only file paths and environment KEY NAMES.
+# Quote every date/version ('2026-01-31', '1.10') so YAML does not convert its type.
+# After editing, run: scripts/check-agents-yaml.sh
+schema_version: '1.0'
+
+meta:
+  name: narak-go
+  description: 'Pure-Go, zero-dependency office document converter (hwp/hwpx/docx/xlsx/pptx/pdf ...) and the nk CLI; to be ported to Rust'
+  owner: dok123
+  updated: '2026-12-25'
+  repo_url: 'https://gitlab.com/dok123/narak-go'
+  tracker: gitlab
+  issue_tracker_url: 'https://gitlab.com/dok123/narak-go/-/issues'
+  issue_rule: 'Open an issue first; reference #N in branch, commits and MR (Closes #N)'
+  branch_strategy:
+    main: 'Default branch. No direct commits'
+    work: 'batch/claude-<YYYYMMDD>-<8 hex> -> MR -> merge commit (no squash)'
+  go_module: narak
+  cli_binary: 'nk (Windows nk.exe). Never call the CLI narak'
+
+environments:
+  local:
+    toolchain: {go: '1.27.4 (go.mod)'}
+    offline: 'scripts/buildcheck.sh selects an installed compatible Go with GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local'
+  ci:
+    system: gitlab
+    config: .gitlab-ci.yml
+    image: 'golang:1.27.4'
+    job: 'check -> go run ./scripts/go/buildcheck -base-ref origin/<target branch>'
+  prod: none
+
+nodes:
+# Library entry points
+- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor)', path: narak.go, area: core}
+- {id: narakconvert, type: go-package, label: 'Backward-compatible convert wrapper', path: narakconvert, area: core}
+# Core engine
+- {id: docir, type: go-package, label: 'Shared Document IR, Codec interface, helpers, VerifyRoundTrip', path: internal/docir, area: core}
+- {id: detect, type: go-package, label: 'Content-first format and DRM detection', path: internal/detect, area: core}
+- {id: router, type: go-package, label: 'Format router to Markdown (ConvertFileReport, warnings)', path: internal/markdown, area: core}
+- {id: hwp, type: go-package, label: 'HWP 5.0 codec (incl. distribution docs)', path: internal/hwp, area: core}
+- {id: hwp3, type: go-package, label: 'HWP 3.0 reader (read only)', path: internal/hwp3, area: core}
+- {id: hwpx, type: go-package, label: 'HWPX codec, direct HWP->HWPX converter', path: internal/hwpx, area: core}
+- {id: hwpml, type: go-package, label: 'HWPML codec', path: internal/hwpml, area: core}
+- {id: office-formats, type: go-package-group, label: 'docx, doc, xlsx, xls, pptx, ppt, odf, odp, rtf', path: internal, area: core}
+- {id: pdf, type: go-package, label: 'PDF text and image extraction; page-layout writer (Korean CID font, tables, images) with /NarakIR round-trip', path: internal/pdf, area: core}
+- {id: html, type: go-package, label: 'HTML reader (read only): headings, lists, tables, data: images; one Section per slide in decks', path: internal/html, area: core}
+- {id: classify, type: go-package, label: 'Folder classification by detected format', path: internal/classify, area: core}
+# Adapters (encoding/json, net/http, net/url, os/exec allowed)
+- {id: convertmcp, type: go-package, label: 'MCP convert server (convert_pdf, convert_office)', path: internal/convertmcp, area: adapter}
+- {id: filedel, type: go-package, label: 'MCP file delete server', path: internal/filedel, area: adapter}
+- {id: gitea-client, type: go-package, label: 'Gitea API client', path: internal/gitea, area: adapter}
+# Tools (any std package)
+- {id: nk, type: go-binary, label: 'Unified CLI: convert | classify | detect | check | version', path: cmd/nk, area: tool}
+- {id: mcp-convert, type: go-binary, label: 'stdio MCP convert server; tool-call log on stderr', path: cmd/mcp-convert, area: tool}
+- {id: mcp-filedel, type: go-binary, label: 'stdio MCP file delete server', path: cmd/mcp-filedel, area: tool}
+- {id: convert-all, type: go-binary, label: 'Batch convert with report', path: cmd/convert-all, area: tool}
+- {id: classify-cli, type: go-binary, label: 'classify and classify-watch', path: cmd/classify, area: tool}
+- {id: gitea-cli, type: go-binary, label: 'Gitea API CLI', path: cmd/gitea, area: tool}
+- {id: rewritebench, type: go-binary, label: 'Compares -rewrite prompts and models: run (md+hwpx per prompt x model) and score (layout, quality, readability)', path: cmd/rewritebench, area: tool}
+- {id: hwpview, type: go-binary, label: 'Local web viewer: rebuilds nk on source change, converts a sample to HWPX, renders source and output side by side with rhwp wasm', path: cmd/hwpview, area: tool}
+- {id: cli-internal, type: go-package-group, label: 'CLI-only helpers: archive (including native 7z), frontmatter, imgocr, ole, rewrite, testhttp', path: cmd/internal, area: tool}
+- {id: buildcheck, type: go-binary, label: 'Single PAE gate (gofmt, vet, build, test, coverage, rulecheck, mutation)', path: scripts/go/buildcheck, area: tool}
+- {id: rulecheck, type: go-binary, label: 'AST rule checker R1-R6 R8 R9, baseline, mutation eval, and area coverage', path: scripts/go/rulecheck, area: tool}
+- {id: convert-script, type: go-binary, label: 'Builds nk and converts samples-docs to output-md', path: scripts/go/convert, area: tool}
+- {id: pae-suite, type: go-package, label: 'PAE corpus, roundtrip, and performance regression tests', path: scripts/go/pae, area: tool}
+- {id: pae-bun, type: bun-script, label: 'Extended PAE gate runner (buildcheck, race, corpus, benchmarks)', path: scripts/bun/pae.ts, area: tool}
+- {id: build-nk, type: go-binary, label: 'Builds nk binary with embedded version and Windows resource metadata', path: scripts/go/build-nk, area: tool}
+- {id: privacy-hook, type: bun-script, label: 'pre-commit/pre-push secret scan via dok3-privacy-gate; blocks candidates on added lines only; reviewed binaries pass by SHA-256 allow list', path: scripts/bun/privacy-hook.ts, area: tool}
+# External
+- {id: ocr-endpoint, type: external-http, label: 'Vision OCR endpoint (Ollama or llmgw), set by -ocr-url'}
+- {id: llm-endpoint, type: external-http, label: 'OpenAI-compatible chat endpoint for nk convert -rewrite (llmgw, vLLM, Ollama /v1), set by -llm-url'}
+- {id: gitea-server, type: external-http, label: 'Gitea server'}
+
+edges:
+- {from: narak, to: detect, rel: imports}
+- {from: narak, to: docir, rel: imports}
+- {from: narak, to: hwp, rel: imports}
+- {from: narak, to: hwp3, rel: imports}
+- {from: narak, to: hwpx, rel: imports}
+- {from: narak, to: hwpml, rel: imports}
+- {from: narak, to: pdf, rel: imports}
+- {from: narak, to: html, rel: imports}
+- {from: narak, to: office-formats, rel: imports}
+- {from: narak, to: narakconvert, rel: imports}
+- {from: narakconvert, to: router, rel: imports}
+- {from: router, to: detect, rel: imports}
+- {from: router, to: docir, rel: imports}
+- {from: router, to: hwp, rel: imports}
+- {from: router, to: hwp3, rel: imports}
+- {from: router, to: hwpx, rel: imports}
+- {from: router, to: hwpml, rel: imports}
+- {from: router, to: pdf, rel: imports}
+- {from: router, to: office-formats, rel: imports}
+- {from: nk, to: narak, rel: imports}
+- {from: nk, to: router, rel: imports}
+- {from: nk, to: classify, rel: imports}
+- {from: nk, to: docir, rel: imports}
+- {from: nk, to: hwp, rel: imports}
+- {from: nk, to: hwpx, rel: imports}
+- {from: nk, to: cli-internal, rel: imports}
+- {from: convert-all, to: router, rel: imports}
+- {from: convert-all, to: cli-internal, rel: imports}
+- {from: mcp-convert, to: convertmcp, rel: imports}
+- {from: convertmcp, to: router, rel: imports}
+- {from: convertmcp, to: pdf, rel: imports}
+- {from: mcp-filedel, to: filedel, rel: imports}
+- {from: classify-cli, to: classify, rel: imports}
+- {from: gitea-cli, to: gitea-client, rel: imports}
+- {from: gitea-client, to: gitea-server, rel: calls_http}
+- {from: cli-internal, to: ocr-endpoint, rel: calls_http, env: [OPENCODE_LLMGW_KEY]}
+- {from: cli-internal, to: llm-endpoint, rel: calls_http, env: [OPENCODE_LLMGW_KEY]}
+- {from: rewritebench, to: cli-internal, rel: imports}
+- {from: rewritebench, to: narak, rel: imports}
+- {from: convert-script, to: nk, rel: builds_and_runs}
+- {from: hwpview, to: nk, rel: builds_and_runs}
+- {from: buildcheck, to: rulecheck, rel: runs}
+- {from: pae-suite, to: narak, rel: imports}
+- {from: pae-bun, to: buildcheck, rel: runs}
+- {from: pae-bun, to: pae-suite, rel: runs}
+- {from: build-nk, to: nk, rel: builds}
+
+ports: []
+
+commands:
+  gate:
+    buildcheck: 'go run ./scripts/go/buildcheck'
+    coverage_check: 'go run ./scripts/go/rulecheck -coverage-profile <profile>'
+    buildcheck_offline: './scripts/buildcheck.sh'
+    buildcheck_fast: 'go run ./scripts/go/buildcheck -skip-test -skip-mutation'
+    pae_extended: 'bun run ./scripts/bun/pae.ts'
+    fetch_base: 'git fetch origin main'
+  build:
+    nk: 'CGO_ENABLED=0 GOPROXY=off GOSUMDB=off go build -o nk ./cmd/nk'
+    nk_windows: 'CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off go build -o nk.exe ./cmd/nk'
+    mcp_convert: 'go build -o mcp-convert ./cmd/mcp-convert'
+  run:
+    convert: 'nk -r -i -log convert.jsonl -o ./out ./docs'
+    convert_verbose: 'nk -v -o ./out ./docs'
+    md_to_hwpx: 'nk convert -t out.hwpx in.md'
+    md_to_report_hwpx: 'nk convert -t out.hwpx -rewrite report -llm-url <base>/v1 -llm-model <model> -llm-md out.llm.md in.md'
+    rewrite_bench: 'go run ./cmd/rewritebench run -src in.md -out bench -url <base>/v1 -prompt v3=report-plain -models m1,m2 && go run ./cmd/rewritebench score -src in.md bench/*.md'
+    batch_convert: 'go run ./scripts/go/convert -root samples-docs -out output-md'
+    hwpview: 'go run ./cmd/hwpview -rhwp <rhwp>/pkg [-dir <read-only samples>]  # http://127.0.0.1:8790, drag files to upload'
+  checks:
+    agents_yaml: scripts/check-agents-yaml.sh
+    install_privacy_hooks: scripts/install-privacy-hooks.sh
+    privacy_hook_test: 'bun test scripts/bun/privacy-hook.test.ts'
+    bump_version: 'bun run ./scripts/bun/bump-version.ts patch'
+
+secret_files: []
+
+env_keys:
+  nk: [OPENCODE_LLMGW_KEY]
+  convert-all: [OPENCODE_LLMGW_KEY]
+  privacy-hook: [NARAK_PRIVACY_SCANNER, NARAK_COMPANY_PATTERNS]
+  hwpview: [RHWP_PKG]
+  tests: [HWP3_UPDATE_GOLDEN]
+
+policies:
+- {id: std-only, rule: 'No go.mod require, no cgo, no external binaries in core; build offline with GOPROXY=off GOSUMDB=off', source: 'AGENTS.md §1'}
+- {id: import-areas, rule: 'core / adapter / tool import allowlists; scripts/go/rulecheck/check.go is the source', source: 'AGENTS.md §1.1'}
+- {id: rust-port, rule: 'No any/interface{}/type switch in core, no panic, no err.Error() comparison, no all-nil return, no init()', source: 'AGENTS.md §2'}
+- {id: core-no-logging, rule: 'Core never prints or logs; skipped work is returned as warnings; tools and adapters log', source: 'AGENTS.md §2.6'}
+- {id: codec-roundtrip, rule: 'Every Codec passes docir.VerifyRoundTrip; office compat bugs become TestPAE_*_Spec', source: 'AGENTS.md §4'}
+- {id: single-gate, rule: 'go run ./scripts/go/buildcheck must pass before commit; CI calls only that', source: 'AGENTS.md §4'}
+- {id: evaluator-independence, rule: 'Gate files (scripts/go/rulecheck, scripts/go/buildcheck, AGENTS.md, .gitlab-ci.yml) change only when an issue asks; a human reviews and merges', source: 'AGENTS.md §5'}
+- {id: baseline-frozen, rule: 'rulecheck baseline only shrinks (NEW, STALE, GROWN fail)', source: scripts/go/rulecheck/baseline.list}
+- {id: privacy-binary-allow, rule: 'Binary files pass the privacy hook only when listed with a matching SHA-256 in scripts/privacy-binary-allow.list after a human review; never bypass with --no-verify', source: scripts/privacy-binary-allow.list}
+- {id: agents-yaml-sync, rule: 'Update AGENTS.md and AGENTS.yaml together when components, paths, commands or env keys change; run scripts/check-agents-yaml.sh', source: AGENTS.md}
+
+known_issues: []
+
+docs:
+- {path: AGENTS.md, what: 'Agent and developer rules (human SoT)'}
+- {path: README.md, what: 'Overview, supported formats, nk usage, logs, MCP server'}
+- {path: docs/README.md, what: 'AI agent documentation index and 60-second quickstart'}
+- {path: docs/AGENT-GUIDE.md, what: 'Complete agent handbook: nk CLI, narak Go API, MCP servers, 18 formats, PAE and Rust-port rules'}
+- {path: docs/REAL-SAMPLE-VERIFICATION.md, what: 'Public real-world sample verification matrix (27 files across 16 formats + cross-conversions)'}
+- {path: CHANGELOG.md, what: 'Version history (source of nk --version)'}
+- {path: scripts/bun/PAE.md, what: 'Extended PAE gate and corpus/performance verification guide'}
+- {path: scripts/go/rulecheck/baseline.list, what: 'Approved legacy rule violations'}
+
+x-doc-sync:
+  history:
+  - CHANGELOG.md

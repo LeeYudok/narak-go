@@ -1,0 +1,172 @@
+package hwp3
+
+import (
+	"strings"
+
+	"narak/internal/docir"
+)
+
+// Decode parses an HWP 3.0 document into a normalized docir.Document with
+// one section.
+func Decode(b []byte) (*docir.Document, error) {
+	f, err := Parse(b)
+	if err != nil {
+		return nil, err
+	}
+	return f.Document(), nil
+}
+
+// Document converts the parsed file to the common IR. Each paragraph's text
+// comes first, then the blocks of the objects anchored in it: tables (with
+// their captions), the text of text boxes and footnotes, and picture
+// captions. The first header and footer become the section's Header and
+// Footer.
+func (f File) Document() *docir.Document {
+	sec := docir.Section{Name: "section0", PageDef: pageDef(f.Info)}
+	sec.Blocks = appendBlocks(nil, f.Paragraphs, &sec)
+	doc := &docir.Document{Sections: []docir.Section{sec}}
+	return doc.Normalize()
+}
+
+// pageDef converts the 문서 정보 page setup (1/1800 inch) to HWPUNIT
+// (1/7200 inch). Like the other readers it leaves PageDef nil for the
+// default A4 portrait layout.
+func pageDef(d DocInfo) *docir.PageDef {
+	pd := docir.PageDef{
+		Width:        uint32(d.PaperWidth) * 4,
+		Height:       uint32(d.PaperLength) * 4,
+		MarginLeft:   uint32(d.LeftMargin) * 4,
+		MarginRight:  uint32(d.RightMargin) * 4,
+		MarginTop:    uint32(d.TopMargin) * 4,
+		MarginBottom: uint32(d.BottomMargin) * 4,
+		HeaderMargin: uint32(d.HeaderLength) * 4,
+		FooterMargin: uint32(d.FooterLength) * 4,
+		Landscape:    d.PaperDirection != 0,
+	}
+	if pd == defaultPageDef() {
+		return nil
+	}
+	return &pd
+}
+
+// defaultPageDef is the A4 portrait layout the IR assumes when a section
+// has no PageDef.
+func defaultPageDef() docir.PageDef {
+	return docir.PageDef{
+		Width: 59528, Height: 84188,
+		MarginLeft: 8504, MarginRight: 8504,
+		MarginTop: 5668, MarginBottom: 4252,
+		HeaderMargin: 4252, FooterMargin: 4252,
+	}
+}
+
+// appendBlocks appends the blocks of paras to out. Header, footer and page
+// number controls update sec instead.
+func appendBlocks(out []docir.Block, paras []Paragraph, sec *docir.Section) []docir.Block {
+	for _, p := range paras {
+		out = appendParagraph(out, p.Text)
+		for _, c := range p.Controls {
+			if c.CaptionTop {
+				out = appendBlocks(out, c.Caption, sec)
+			}
+			switch c.Kind {
+			case CtrlTable:
+				out = append(out, docir.Block{Table: tableToIR(c.Table)})
+			case CtrlTextBox, CtrlNote:
+				out = appendBlocks(out, c.Paragraphs, sec)
+			case CtrlHeader:
+				if sec.Header == "" {
+					sec.Header = strings.Join(textLines(c.Paragraphs), " ")
+				}
+			case CtrlFooter:
+				if sec.Footer == "" {
+					sec.Footer = strings.Join(textLines(c.Paragraphs), " ")
+				}
+			case CtrlPageNumber:
+				sec.PageNum = true
+			}
+			if !c.CaptionTop {
+				out = appendBlocks(out, c.Caption, sec)
+			}
+		}
+	}
+	return out
+}
+
+func appendParagraph(out []docir.Block, text string) []docir.Block {
+	if t := cleanText(text); t != "" {
+		out = append(out, docir.Block{Paragraph: &docir.Paragraph{Text: t}})
+	}
+	return out
+}
+
+// tableToIR converts a table. A cell's text is its non-empty lines joined by
+// newlines; a cell with more than one line also lists them as Paragraphs,
+// as the HWP 5.0 reader does. Tables nested in a cell contribute their text
+// lines to it.
+func tableToIR(t Table) *docir.Table {
+	out := &docir.Table{Rows: t.Rows, Cols: t.Cols, Cells: make([]docir.Cell, 0, len(t.Cells))}
+	for _, c := range t.Cells {
+		lines := textLines(c.Paragraphs)
+		cell := docir.Cell{
+			Row: c.Row, Col: c.Col, RowSpan: c.RowSpan, ColSpan: c.ColSpan,
+			Text: strings.Join(lines, "\n"),
+		}
+		if len(lines) > 1 {
+			cell.Paragraphs = make([]docir.Paragraph, len(lines))
+			for i, l := range lines {
+				cell.Paragraphs[i] = docir.Paragraph{Text: l}
+			}
+		}
+		out.Cells = append(out.Cells, cell)
+	}
+	return out
+}
+
+// textLines returns the cleaned non-empty text of paras and of everything
+// anchored in them, one entry per paragraph.
+func textLines(paras []Paragraph) []string {
+	var lines []string
+	for _, p := range paras {
+		for _, c := range p.Controls {
+			if c.CaptionTop {
+				lines = append(lines, textLines(c.Caption)...)
+			}
+		}
+		if t := cleanText(p.Text); t != "" {
+			lines = append(lines, t)
+		}
+		for _, c := range p.Controls {
+			switch c.Kind {
+			case CtrlTable:
+				for _, cell := range c.Table.Cells {
+					lines = append(lines, textLines(cell.Paragraphs)...)
+				}
+			case CtrlTextBox, CtrlNote:
+				lines = append(lines, textLines(c.Paragraphs)...)
+			}
+			if !c.CaptionTop {
+				lines = append(lines, textLines(c.Caption)...)
+			}
+		}
+	}
+	return lines
+}
+
+// cleanText flattens tabs, newlines and no-break spaces to spaces, drops
+// private-use layout glyphs (Hancom 괘선 and fill characters), and trims the
+// result.
+func cleanText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\t', r == '\n', r == '\r', r == 0xA0:
+			b.WriteByte(' ')
+		case (r >= 0xE000 && r <= 0xF8FF) || (r >= 0xF0000 && r <= 0x10FFFD):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}

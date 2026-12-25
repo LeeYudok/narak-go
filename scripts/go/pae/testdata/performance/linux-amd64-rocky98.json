@@ -1,0 +1,148 @@
+{
+  "profile": {
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "cpus": 12,
+    "goVersion": "go version go1.27.4 linux/amd64",
+    "inputs": [
+      {
+        "name": "hwp3-empty-cell.hwp",
+        "digest": "4190c30466215e575c2a45404f6f9c22fff0eb8136e2027000eb2c861f271508",
+        "bytes": 6277
+      },
+      {
+        "name": "table-001.hwp",
+        "digest": "7238f63629ca1c9af1419324a2ad10c031634c5b182398742eaf67179d6b5223",
+        "bytes": 23040
+      },
+      {
+        "name": "test-image.hwpx",
+        "digest": "4405f89db156da688d1a10ae0c0829f0159ad24ad4ad5e083902577a8304338a",
+        "bytes": 22602
+      }
+    ],
+    "runs": 5,
+    "copies": 250,
+    "benchTime": "200ms",
+    "workerCounts": [
+      1,
+      2
+    ]
+  },
+  "gitHead": "dc8237a54c17cf7aec2eb552444356f31aeaee97",
+  "outputDigests": {
+    "representative": "03e80575fddbe344fe0d0c43eec7edf7cef764a03c5faad62768e5dfb5d4ac59",
+    "batch": "5b9f4c992f9310dff4f1fb19b93a1160f8695ddc978d81955ad89d05ff3fb79a"
+  },
+  "throughputDocsPerSecond": {
+    "representative workers=1": 680.0236920255013,
+    "representative workers=2": 771.3406826668681,
+    "batch workers=1": 1589.735848028945,
+    "batch workers=2": 2896.4647439009523
+  },
+  "metrics": {
+    "representative workers=1 wall ms": {
+      "median": 4.411610999999539,
+      "min": 4.186714999999822,
+      "max": 4.892341000002489,
+      "ceiling": 5.373071000005439
+    },
+    "representative workers=1 peak RSS KiB": {
+      "median": 9088,
+      "min": 9088,
+      "max": 9472,
+      "ceiling": 10451.2
+    },
+    "representative workers=2 wall ms": {
+      "median": 3.8893320000024687,
+      "min": 3.619150999998965,
+      "max": 4.125389000000723,
+      "ceiling": 4.472731800002839
+    },
+    "representative workers=2 peak RSS KiB": {
+      "median": 9344,
+      "min": 9344,
+      "max": 9600,
+      "ceiling": 10745.6
+    },
+    "batch workers=1 wall ms": {
+      "median": 471.7764909999969,
+      "min": 468.24985500000184,
+      "max": 535.448672999999,
+      "ceiling": 599.120855000001
+    },
+    "batch workers=1 peak RSS KiB": {
+      "median": 14284,
+      "min": 14208,
+      "max": 14336,
+      "ceiling": 16426.6
+    },
+    "batch workers=2 wall ms": {
+      "median": 258.93634699999893,
+      "min": 241.192411,
+      "max": 307.54749099999754,
+      "ceiling": 356.15863499999614
+    },
+    "batch workers=2 peak RSS KiB": {
+      "median": 14616,
+      "min": 14492,
+      "max": 14752,
+      "ceiling": 16808.4
+    },
+    "BenchmarkCorpusToMarkdown/hwp3-empty-cell.hwp ns/op": {
+      "median": 163055,
+      "min": 158034,
+      "max": 167874,
+      "ceiling": 187513.25
+    },
+    "BenchmarkCorpusToMarkdown/hwp3-empty-cell.hwp B/op": {
+      "median": 232694,
+      "min": 232689,
+      "max": 232710,
+      "ceiling": 267598.1
+    },
+    "BenchmarkCorpusToMarkdown/hwp3-empty-cell.hwp allocs/op": {
+      "median": 644,
+      "min": 644,
+      "max": 644,
+      "ceiling": 740.6
+    },
+    "BenchmarkCorpusToMarkdown/table-001.hwp ns/op": {
+      "median": 202861,
+      "min": 200360,
+      "max": 209157,
+      "ceiling": 233290.15
+    },
+    "BenchmarkCorpusToMarkdown/table-001.hwp B/op": {
+      "median": 305475,
+      "min": 305474,
+      "max": 305487,
+      "ceiling": 351296.25
+    },
+    "BenchmarkCorpusToMarkdown/table-001.hwp allocs/op": {
+      "median": 1951,
+      "min": 1951,
+      "max": 1951,
+      "ceiling": 2243.65
+    },
+    "BenchmarkCorpusToMarkdown/test-image.hwpx ns/op": {
+      "median": 311967,
+      "min": 310395,
+      "max": 329194,
+      "ceiling": 358762.05
+    },
+    "BenchmarkCorpusToMarkdown/test-image.hwpx B/op": {
+      "median": 182736,
+      "min": 182579,
+      "max": 183163,
+      "ceiling": 210146.4
+    },
+    "BenchmarkCorpusToMarkdown/test-image.hwpx allocs/op": {
+      "median": 2492,
+      "min": 2492,
+      "max": 2492,
+      "ceiling": 2865.8
+    }
+  }
+}

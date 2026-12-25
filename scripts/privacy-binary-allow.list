@@ -1,0 +1,6 @@
+# 민감정보 훅(scripts/bun/privacy-hook.ts)이 통과시킬, 사람이 검토한 바이너리 시험 문서.
+# 검사기는 바이너리를 읽지 못해 "미검사"로 막는다. 내용을 직접 확인한 파일만 여기에 올린다.
+# 형식은 `shasum -a 256 <경로>` 출력과 같다: <sha256>  <저장소 기준 경로>
+# 파일 내용이 바뀌면 해시가 달라져 다시 막힌다. 다시 검토한 뒤 해시를 갱신한다.
+7238f63629ca1c9af1419324a2ad10c031634c5b182398742eaf67179d6b5223  scripts/go/pae/testdata/hwp-family/table-001.hwp
+4405f89db156da688d1a10ae0c0829f0159ad24ad4ad5e083902577a8304338a  scripts/go/pae/testdata/hwp-family/test-image.hwpx

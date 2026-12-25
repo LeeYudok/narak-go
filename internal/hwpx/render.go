@@ -1,0 +1,162 @@
+package hwpx
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"narak/internal/xlsx/model"
+)
+
+// Block is one ordered unit of HWPX body content: either a body paragraph
+// (Paragraph non-empty) or a table (Sheet non-nil). narak's legacy ParseFile
+// returns tables only and drops body paragraphs; ParseBlocks preserves the
+// document order of paragraphs and tables so the markdown renderer can emit
+// both.
+type Block struct {
+	Paragraph string
+	Sheet     *model.Sheet
+}
+
+// ParseBlocks returns the body blocks (paragraphs and tables) of an .hwpx
+// document, in document order. Each Contents/sectionN.xml is walked and a
+// <tbl> is emitted as a table block while a body-level <p> is emitted as a
+// paragraph block with its concatenated <t> text.
+func ParseBlocks(path string) ([]Block, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, fmt.Errorf(`open zip %s: %w`, path, err)
+	}
+	defer zr.Close()
+	if err := checkZipEntryCount(&zr.Reader, MaxZipEntries); err != nil {
+		return nil, err
+	}
+
+	var blocks []Block
+	for _, zf := range zr.File {
+		if !isSectionEntry(zf.Name) {
+			continue
+		}
+		secBlocks, err := parseSectionBlocks(zf)
+		if err != nil {
+			return nil, fmt.Errorf(`section %s: %w`, zf.Name, err)
+		}
+		blocks = append(blocks, secBlocks...)
+	}
+	if len(blocks) == 0 {
+		return nil, fmt.Errorf(`no content found in %s`, path)
+	}
+	return blocks, nil
+}
+
+// parseSectionBlocks walks one Contents/sectionN.xml body and collects its
+// blocks. The body is a sequence of <p> elements; hancom nests every <tbl>
+// inside a body <p>'s <run><ctrl> subtree, so a <tbl> encountered at this
+// level directly under the section is a rare outlier handled for safety.
+func parseSectionBlocks(zf *zip.File) ([]Block, error) {
+	data, err := readZipEntryLimited(zf, MaxEntryDecompressedBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	sec := sectionLabel(zf.Name)
+	var out []Block
+	idx := 0
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch se.Name.Local {
+		case "tbl":
+			idx++
+			sh, err := parseTable(dec, sec, idx)
+			if err != nil {
+				return nil, fmt.Errorf(`table %d: %w`, idx, err)
+			}
+			s := sh
+			out = append(out, Block{Sheet: &s})
+		case "p":
+			b, err := bodyParagraphBlocks(dec, sec, &idx)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, b...)
+		}
+	}
+	return out, nil
+}
+
+// bodyParagraphBlocks consumes one body-level <p> subtree (from just after
+// the <p> start token to its matching </p>) and returns its blocks in
+// document order: text run by text run as a paragraph block, and each nested
+// <tbl> (under <run><ctrl>) as a table block. Hancom writes a table inside a
+// paragraph, so a plain <t>-only walk would otherwise swallow the table.
+func bodyParagraphBlocks(dec *xml.Decoder, sec string, tableIdx *int) ([]Block, error) {
+	var blocks []Block
+	inT := false
+	var tbuf strings.Builder
+	flush := func() {
+		s := strings.TrimSpace(tbuf.String())
+		tbuf.Reset()
+		if s != "" {
+			blocks = append(blocks, Block{Paragraph: s})
+		}
+	}
+	// The opening <p> already consumed, so this paragraph's depth starts at 1.
+	// Nested <p> inside tables are consumed entirely by parseTable, so they
+	// never reach this walker; a text box's inner <p> balances the counter
+	// and keeps <t> text collecting here.
+	pDepth := 1
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "p":
+				pDepth++
+			case "tbl":
+				flush()
+				*tableIdx++
+				sh, err := parseTable(dec, sec, *tableIdx)
+				if err != nil {
+					return nil, fmt.Errorf(`table %d: %w`, *tableIdx, err)
+				}
+				s := sh
+				blocks = append(blocks, Block{Sheet: &s})
+			case "t":
+				inT = true
+			}
+		case xml.CharData:
+			if inT {
+				tbuf.Write(t)
+			}
+		case xml.EndElement:
+			if t.Name.Local == "t" {
+				inT = false
+			}
+			if t.Name.Local == "p" {
+				pDepth--
+				if pDepth == 0 {
+					flush()
+					return blocks, nil
+				}
+			}
+		}
+	}
+}
