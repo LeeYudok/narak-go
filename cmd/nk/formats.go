@@ -276,9 +276,130 @@ func writeFormattedOutput(mdPath, rel, format string, anchors bool) error {
 			return err
 		}
 		return os.Remove(mdPath)
+	case "json":
+		b, err := mdToStructuredJSON(filepath.ToSlash(rel), md)
+		if err != nil {
+			return err
+		}
+		outPath := formattedOutPath(mdPath, format)
+		if err := os.WriteFile(outPath, append(b, '\n'), 0o644); err != nil {
+			return err
+		}
+		return os.Remove(mdPath)
 	default:
-		return fmt.Errorf("unsupported format %q (use md|html|text|chunks)", format)
+		return fmt.Errorf("unsupported format %q (use md|html|text|chunks|json)", format)
 	}
+}
+
+type structuredDoc struct {
+	Source   string              `json:"source"`
+	Title    string              `json:"title"`
+	Markdown string              `json:"markdown"`
+	Sections []structuredSection `json:"sections"`
+}
+
+type structuredSection struct {
+	ID      string            `json:"id"`
+	Level   int               `json:"level"`
+	Heading string            `json:"heading"`
+	Content string            `json:"content"`
+	Tables  []structuredTable `json:"tables"`
+}
+
+type structuredTable struct {
+	Kind string `json:"kind"`
+	Raw  string `json:"raw"`
+}
+
+// mdToStructuredJSON parses Markdown into a structured RAG-friendly JSON document
+// containing source metadata, heading sections, and extracted tables (GFM and HTML).
+func mdToStructuredJSON(source, md string) ([]byte, error) {
+	lines := strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n")
+	doc := structuredDoc{
+		Source:   source,
+		Title:    filepath.Base(source),
+		Markdown: md,
+		Sections: []structuredSection{},
+	}
+	cur := structuredSection{
+		ID:      "sec-1",
+		Level:   0,
+		Heading: "",
+		Tables:  []structuredTable{},
+	}
+	var body []string
+	flushSection := func() {
+		cur.Content = strings.TrimSpace(strings.Join(body, "\n"))
+		body = nil
+		if cur.Heading != "" || cur.Content != "" || len(cur.Tables) > 0 {
+			doc.Sections = append(doc.Sections, cur)
+		}
+	}
+	secNum := 1
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if lvl, h := parseMDHeading(trimmed); lvl > 0 {
+			flushSection()
+			if doc.Title == filepath.Base(source) && lvl == 1 {
+				doc.Title = h
+			}
+			secNum++
+			cur = structuredSection{
+				ID:      fmt.Sprintf("sec-%d", secNum),
+				Level:   lvl,
+				Heading: h,
+				Tables:  []structuredTable{},
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "<table>") {
+			var tbl []string
+			for ; i < len(lines); i++ {
+				tbl = append(tbl, lines[i])
+				if strings.Contains(lines[i], "</table>") {
+					break
+				}
+			}
+			raw := strings.Join(tbl, "\n")
+			cur.Tables = append(cur.Tables, structuredTable{Kind: "html", Raw: raw})
+			body = append(body, raw)
+			continue
+		}
+		if strings.HasPrefix(trimmed, "|") && strings.HasSuffix(trimmed, "|") {
+			var tbl []string
+			for ; i < len(lines); i++ {
+				lt := strings.TrimSpace(lines[i])
+				if !strings.HasPrefix(lt, "|") {
+					i--
+					break
+				}
+				tbl = append(tbl, lines[i])
+			}
+			raw := strings.Join(tbl, "\n")
+			cur.Tables = append(cur.Tables, structuredTable{Kind: "gfm", Raw: raw})
+			body = append(body, raw)
+			continue
+		}
+		body = append(body, line)
+	}
+	flushSection()
+	return json.MarshalIndent(doc, "", "  ")
+}
+
+func parseMDHeading(trimmed string) (int, string) {
+	lvl := 0
+	for lvl < len(trimmed) && lvl < 6 && trimmed[lvl] == '#' {
+		lvl++
+	}
+	if lvl == 0 || lvl >= len(trimmed) || trimmed[lvl] != ' ' {
+		return 0, ""
+	}
+	h := strings.TrimSpace(trimmed[lvl+1:])
+	if h == "" {
+		return 0, ""
+	}
+	return lvl, h
 }
 
 // formattedOutPath is the file writeFormattedOutput leaves behind for the
@@ -291,6 +412,8 @@ func formattedOutPath(mdPath, format string) string {
 		return strings.TrimSuffix(mdPath, ".md") + ".html"
 	case "chunks":
 		return strings.TrimSuffix(mdPath, ".md") + ".chunks.json"
+	case "json":
+		return strings.TrimSuffix(mdPath, ".md") + ".json"
 	default:
 		return mdPath
 	}
