@@ -177,8 +177,18 @@ func TestExcepInfoMethods(t *testing.T) {
 		t.Errorf("EXCEPINFO.Error() = %q", msg)
 	}
 
-	u := uint16(0)
-	ex2 := EXCEPINFO{bstrSource: &u, bstrDescription: &u, bstrHelpFile: &u, scode: 0x80004005}
+	var ex2 EXCEPINFO
+	if runtime.GOOS == "windows" {
+		ex2 = EXCEPINFO{
+			bstrSource:      (*uint16)(unsafe.Pointer(SysAllocString(""))),
+			bstrDescription: (*uint16)(unsafe.Pointer(SysAllocString(""))),
+			bstrHelpFile:    (*uint16)(unsafe.Pointer(SysAllocString(""))),
+			scode:           0x80004005,
+		}
+	} else {
+		u := uint16(0)
+		ex2 = EXCEPINFO{bstrSource: &u, bstrDescription: &u, bstrHelpFile: &u, scode: 0x80004005}
+	}
 	ex2.renderStrings()
 	if ex2.Error() != "" {
 		t.Errorf("EXCEPINFO with empty bstrDescription = %q", ex2.Error())

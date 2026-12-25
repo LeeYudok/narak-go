@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,6 +85,9 @@ func TestRunRewriteBenchEndToEnd(t *testing.T) {
 	}
 
 	// Create a fake writer-kr checker script that returns exit 1 with {"errors": 2}
+	if runtime.GOOS == "windows" {
+		t.Skip("checker script test requires POSIX bash")
+	}
 	checkerOK := filepath.Join(tmp, "checker_exit1.sh")
 	if err := os.WriteFile(checkerOK, []byte("#!/usr/bin/env bash\necho '{\"errors\": 2}'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)

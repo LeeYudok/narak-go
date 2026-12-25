@@ -3,7 +3,10 @@
 
 package ole
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestIUnknown(t *testing.T) {
 	defer func() {
@@ -26,6 +29,10 @@ func TestIUnknown(t *testing.T) {
 	// oleutil.CreateObject()
 	unknown, err = CreateInstance(CLSID_COMEchoTestObject, IID_IUnknown)
 	if err != nil {
+		var oleErr *OleError
+		if errors.As(err, &oleErr) && oleErr.Code() == 0x80040154 {
+			t.Skipf("COM test server not registered: %v", err)
+		}
 		t.Fatal(err)
 		return
 	}

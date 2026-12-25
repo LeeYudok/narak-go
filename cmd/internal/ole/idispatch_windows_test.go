@@ -3,7 +3,10 @@
 
 package ole
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func wrapCOMExecute(t *testing.T, callback func(*testing.T)) {
 	defer func() {
@@ -28,6 +31,10 @@ func wrapDispatch(t *testing.T, ClassID, UnknownInterfaceID, DispatchInterfaceID
 
 	unknown, err = CreateInstance(ClassID, UnknownInterfaceID)
 	if err != nil {
+		var oleErr *OleError
+		if errors.As(err, &oleErr) && oleErr.Code() == 0x80040154 {
+			t.Skipf("COM test server not registered: %v", err)
+		}
 		t.Error(err)
 		return
 	}

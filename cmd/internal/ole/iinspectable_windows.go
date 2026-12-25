@@ -6,7 +6,6 @@ package ole
 import (
 	"bytes"
 	"encoding/binary"
-	"reflect"
 	"syscall"
 	"unsafe"
 )
@@ -28,8 +27,7 @@ func (v *IInspectable) GetIids() (iids []*GUID, err error) {
 
 	iids = make([]*GUID, count)
 	byteCount := count * uint32(unsafe.Sizeof(GUID{}))
-	slicehdr := reflect.SliceHeader{Data: array, Len: int(byteCount), Cap: int(byteCount)}
-	byteSlice := *(*[]byte)(unsafe.Pointer(&slicehdr))
+	byteSlice := unsafe.Slice(*(**byte)(unsafe.Pointer(&array)), int(byteCount))
 	reader := bytes.NewReader(byteSlice)
 	for i := range iids {
 		guid := GUID{}

@@ -299,7 +299,7 @@ func VariantClear(v *VARIANT) (err error) {
 // SysAllocString allocates memory for string and copies string into memory.
 func SysAllocString(v string) (ss *int16) {
 	pss, _, _ := procSysAllocString.Call(uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(v))))
-	ss = (*int16)(unsafe.Pointer(pss))
+	ss = *(**int16)(unsafe.Pointer(&pss))
 	return
 }
 
@@ -309,7 +309,7 @@ func SysAllocStringLen(v string) (ss *int16) {
 	ptr := &utf16[0]
 
 	pss, _, _ := procSysAllocStringLen.Call(uintptr(unsafe.Pointer(ptr)), uintptr(len(utf16)-1))
-	ss = (*int16)(unsafe.Pointer(pss))
+	ss = *(**int16)(unsafe.Pointer(&pss))
 	return
 }
 
