@@ -8,14 +8,14 @@ meta:
   name: narak-go
   description: 'Pure-Go, zero-dependency office document converter (hwp/hwpx/docx/xlsx/pptx/pdf ...) and the nk CLI; to be ported to Rust'
   owner: dok123
-  updated: '2026-12-25'
-  repo_url: 'https://gitlab.com/dok123/narak-go'
-  tracker: gitlab
-  issue_tracker_url: 'https://gitlab.com/dok123/narak-go/-/issues'
-  issue_rule: 'Open an issue first; reference #N in branch, commits and MR (Closes #N)'
+  updated: '2026-12-26'
+  repo_url: 'https://github.com/LeeYudok/narak-go'
+  tracker: github
+  issue_tracker_url: 'https://github.com/LeeYudok/narak-go/issues'
+  issue_rule: 'Open an issue first; reference #N in branch, commits and PR (Closes #N)'
   branch_strategy:
     main: 'Default branch. No direct commits'
-    work: 'batch/claude-<YYYYMMDD>-<8 hex> -> MR -> merge commit (no squash)'
+    work: 'batch/claude-<YYYYMMDD>-<8 hex> -> PR -> merge commit (no squash)'
   go_module: narak
   cli_binary: 'nk (Windows nk.exe). Never call the CLI narak'
 
