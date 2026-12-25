@@ -261,6 +261,8 @@ func (p *parser) parseWord(word string) string {
 			return ""
 		}
 		return escapeDelim(p.next().val)
+	case "matrix", "pmatrix", "bmatrix", "vmatrix", "cases":
+		return p.parseEnv(low)
 	}
 	if cmd, ok := accents[low]; ok {
 		return cmd + `{` + p.parseArg() + `}`
@@ -290,6 +292,59 @@ func (p *parser) parseLeftRight() string {
 		}
 	}
 	return joinLaTeX([]string{`\left` + open, inner, `\right` + end})
+}
+
+// parseEnv converts EqEdit matrix/cases blocks ({a & b # c & d}) into LaTeX
+// environments (\begin{env} ... \end{env}). "#" separates rows and "&"
+// separates columns.
+func (p *parser) parseEnv(env string) string {
+	for !p.eof() && p.peek().kind == tokSpace {
+		p.next()
+	}
+	if p.eof() || p.peek().kind != tokLBrace {
+		return `\begin{` + env + `}\end{` + env + `}`
+	}
+	p.next() // consume '{'
+	var rows []string
+	var rowCols []string
+	var cell []string
+	flushCell := func() {
+		rowCols = append(rowCols, strings.TrimSpace(joinLaTeX(cell)))
+		cell = nil
+	}
+	flushRow := func() {
+		flushCell()
+		rows = append(rows, strings.Join(rowCols, " & "))
+		rowCols = nil
+	}
+	for !p.eof() && p.peek().kind != tokRBrace {
+		t := p.peek()
+		if t.kind == tokPunct && t.val == "&" {
+			p.next()
+			flushCell()
+			continue
+		}
+		if t.kind == tokPunct && t.val == "#" {
+			p.next()
+			flushRow()
+			continue
+		}
+		if t.kind == tokSpace {
+			p.next()
+			if len(cell) > 0 && cell[len(cell)-1] != " " {
+				cell = append(cell, " ")
+			}
+			continue
+		}
+		cell = append(cell, p.parsePrimary())
+	}
+	if !p.eof() && p.peek().kind == tokRBrace {
+		p.next()
+	}
+	if len(cell) > 0 || len(rowCols) > 0 {
+		flushRow()
+	}
+	return `\begin{` + env + `}` + strings.Join(rows, ` \\ `) + `\end{` + env + `}`
 }
 
 func isStyleWord(word string) bool {

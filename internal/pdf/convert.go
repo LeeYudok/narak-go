@@ -59,11 +59,21 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 	dir := filepath.Dir(out)
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	imgCounter := 0
+	pageMDs := make([]string, len(pages))
+	hasRuns := make([]bool, len(pages))
 	for i, page := range pages {
 		runs, err := doc.pageRuns(page)
 		if err != nil {
 			return err
 		}
+		if len(runs) > 0 {
+			hasRuns[i] = true
+			pageMDs[i] = pageMarkdown(runs)
+		}
+	}
+	pageMDs = stripRunningHeadersFooters(pageMDs)
+
+	for i, page := range pages {
 		if i > 0 {
 			if _, err := fmt.Fprintln(f, ""); err != nil {
 				return err
@@ -72,7 +82,7 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 		if _, err := fmt.Fprintf(f, "<!-- Page %d -->\n\n", i+1); err != nil {
 			return err
 		}
-		if len(runs) == 0 {
+		if !hasRuns[i] {
 			// image-only page: extract the embedded image(s) as PNG
 			saved, warnings := writePageImages(doc, page, i+1, dir, stem, &imgCounter)
 			rep.Warnings = append(rep.Warnings, warnings...)
@@ -86,7 +96,7 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 			}
 			continue
 		}
-		md := pageMarkdown(runs)
+		md := pageMDs[i]
 		if md == "" {
 			if _, err := fmt.Fprintln(f, ""); err != nil {
 				return err

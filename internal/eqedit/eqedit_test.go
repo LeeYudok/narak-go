@@ -34,6 +34,11 @@ func TestToLaTeX(t *testing.T) {
 		{"style word in argument", "x_rm{max} over ~ rm y", `\frac{x_{\max}}{y}`},
 		{"command before letter", "{x alpha} b alpha {} c", `x\alpha b\alpha c`},
 		{"formatting stripped", "rm {f(x)} = it x^2", `f(x)=x^{2}`},
+		{"matrix", "matrix {a & b # c & d}", `\begin{matrix}a & b \\ c & d\end{matrix}`},
+		{"pmatrix", "pmatrix {1 & 0 # 0 & 1}", `\begin{pmatrix}1 & 0 \\ 0 & 1\end{pmatrix}`},
+		{"bmatrix", "bmatrix {x # y}", `\begin{bmatrix}x \\ y\end{bmatrix}`},
+		{"cases", "cases {x # -x}", `\begin{cases}x \\ -x\end{cases}`},
+		{"nested fraction", "{a over b} over {c over d}", `\frac{\frac{a}{b}}{\frac{c}{d}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
