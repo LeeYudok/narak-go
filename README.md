@@ -53,6 +53,19 @@ narak-go/
 
 ## 빌드 및 검증
 
+### 지원 OS 및 CI
+
+GitHub Actions(`.github/workflows/ci.yml`)는 `go.mod`의 Go 버전을 읽어 아래 4개 환경에서 `buildcheck`를 실행합니다.
+
+| 환경 | CI 잡 | 검사 명령 |
+| --- | --- | --- |
+| Ubuntu (Linux) | `buildcheck (ubuntu-latest)` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+| Rocky Linux 9.8 (container) | `buildcheck-rocky` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+| Windows | `buildcheck (windows-latest)` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+| macOS | `buildcheck (macos-latest)` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+
+Rocky Linux 9.8 기본 저장소의 Go는 `go.mod`가 요구하는 버전보다 낮을 수 있으므로, `go version`을 확인하고 필요하면 공식 배포본을 설치합니다.
+
 오프라인 환경에서는 `./scripts/buildcheck.sh`를 실행합니다. 설치된 Go 1.27.4 이상을 찾아 아래 검사를 실행합니다. 로컬에서 `origin/main`이 없으면 로컬 `main`과 비교합니다.
 
 ```bash
@@ -103,11 +116,6 @@ go run ./cmd/nk --version
 `NARAK_COMPANY_PATTERNS`가 가리키는 파일에서 읽습니다.
 민감정보 후보나 미검사 항목이 있으면 작업을 중단하며, 매칭된 값은 출력하지 않습니다.
 다른 클론에서도 설치 명령을 실행해야 합니다.
-
-### 지원 운영체제
-
-Windows, macOS, Linux(Ubuntu·Rocky Linux 9.8)를 지원합니다. CI가 네 환경에서 같은 `buildcheck`를 실행합니다.
-Rocky Linux 9.8 기본 저장소의 Go는 `go.mod`가 요구하는 버전보다 낮을 수 있으므로, `go version`을 확인하고 필요하면 공식 배포본을 설치합니다.
 
 ### 플랫폼별 `nk` 단일 바이너리 크로스 컴파일 (`CGO_ENABLED=0`)
 
