@@ -126,7 +126,7 @@ func runConvert(args []string) error {
 	fset.StringVar(&outDir, "o", "", "output directory (shorthand)")
 	fset.StringVar(&toFile, "to", "", "target output file path for bidirectional conversion")
 	fset.StringVar(&toFile, "t", "", "target output file path (shorthand)")
-	fset.StringVar(&format, "format", "md", "output format: md | html | text | chunks")
+	fset.StringVar(&format, "format", "md", "output format: md | html | text | chunks | json")
 	fset.StringVar(&format, "F", "md", "output format (shorthand)")
 	fset.BoolVar(&anchors, "anchors", false, "insert block anchor comments (<!-- block: b-N -->)")
 	fset.BoolVar(&recursive, "r", false, "recursively walk directories and extract archives")
