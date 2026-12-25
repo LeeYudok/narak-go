@@ -1,6 +1,10 @@
 package hwp
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"strings"
+	"unicode/utf16"
+)
 
 // ColDef holds section column layout parsed from a HWP "cold" control header.
 type ColDef struct {
@@ -49,6 +53,34 @@ func ParseColDef(payload []byte) (ColDef, bool) {
 		}
 	}
 	return cd, true
+}
+
+// DecodeEqEdit reads the equation script from an HWP "eqed" control header.
+// Per HWP 5.0 Table 103, the child TagEqEdit payload starts with uint32 flags
+// followed by a uint16 character count and UTF-16LE script characters.
+func DecodeEqEdit(r *Record) (string, bool) {
+	if r == nil || r.Tag != TagCtrlHeader || len(r.Data) < 4 || CtrlID(r.Data) != "eqed" {
+		return "", false
+	}
+	for _, c := range r.Children {
+		if c.Tag != TagEqEdit || len(c.Data) < 6 {
+			continue
+		}
+		n := int(binary.LittleEndian.Uint16(c.Data[4:6]))
+		if n <= 0 || 6+n*2 > len(c.Data) {
+			return "", false
+		}
+		u16 := make([]uint16, n)
+		for i := range n {
+			u16[i] = binary.LittleEndian.Uint16(c.Data[6+i*2:])
+		}
+		script := strings.TrimSpace(string(utf16.Decode(u16)))
+		if script == "" {
+			return "", false
+		}
+		return script, true
+	}
+	return "", false
 }
 
 // SectionColDef scans section records for the first "cold" column definition.
