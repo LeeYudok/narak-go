@@ -1,0 +1,136 @@
+package filedel
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// toolSpec 은 도구 메타데이터와 실행 함수를 묶는다.
+type toolSpec struct {
+	name        string
+	description string
+	inputSchema map[string]any
+	run         func(arguments map[string]any) (any, error)
+}
+
+// tools 는 허용 루트 root 를 기준으로 제공할 도구 목록을 만든다.
+func tools(root string) []toolSpec {
+	return []toolSpec{
+		{
+			name:        "file_delete",
+			description: "허용 루트 내의 파일이나 디렉토리를 삭제한다. 디렉토리는 recursive=true 로만 삭제할 수 있다.",
+			inputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"path": map[string]any{
+						"type":        "string",
+						"description": "삭제할 파일 또는 디렉토리 경로. 허용 루트 내에 있어야 한다.",
+					},
+					"recursive": map[string]any{
+						"type":        "boolean",
+						"description": "디렉토리를 재귀 삭제할 때 true. false(기본)면 파일만 삭제한다.",
+					},
+				},
+				"required": []string{"path"},
+			},
+			run: func(a map[string]any) (any, error) {
+				raw, _ := a["path"].(string)
+				recursive, _ := a["recursive"].(bool)
+				return deletePath(root, raw, recursive)
+			},
+		},
+		{
+			name:        "file_exists",
+			description: "허용 루트 내의 경로에 파일이나 디렉토리가 존재하는지 확인한다.",
+			inputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"path": map[string]any{
+						"type":        "string",
+						"description": "확인할 경로. 허용 루트 내에 있어야 한다.",
+					},
+				},
+				"required": []string{"path"},
+			},
+			run: func(a map[string]any) (any, error) {
+				raw, _ := a["path"].(string)
+				return existsPath(root, raw)
+			},
+		},
+	}
+}
+
+// checkPath 는 raw 경로를 허용 루트 내 절대경로로 정규화하고 검증한다.
+// 허용 루트 밖으로 벗어나는 경로는 오류로 거부한다.
+func checkPath(root, raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", errors.New("path 는 비어 있을 수 없습니다")
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("루트 해석 실패 %q: %w", root, err)
+	}
+	// 상대 경로는 허용 루트 기준으로 해석하고, 절대 경로는 그대로 사용한다.
+	var abs string
+	if filepath.IsAbs(raw) {
+		abs = filepath.Clean(raw)
+	} else {
+		abs = filepath.Join(rootAbs, raw)
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil {
+		return "", fmt.Errorf("경로 검증 실패 %q: %w", raw, err)
+	}
+	// 상위로 벗어난 경우(..) 또는 절대 경로가 그대로 남은 경우 루트 밖이다.
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("허용 루트 밖 경로입니다: %s", raw)
+	}
+	return abs, nil
+}
+
+// deletePath 는 파일(또는 recursive 일 때 디렉토리)을 삭제하고 결과를 돌려준다.
+func deletePath(root, raw string, recursive bool) (any, error) {
+	abs, err := checkPath(root, raw)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("대상이 없습니다: %s", abs)
+		}
+		return nil, fmt.Errorf("대상 조회 실패 %s: %w", abs, err)
+	}
+	if info.IsDir() {
+		if !recursive {
+			return nil, fmt.Errorf("디렉토리 %s 는 recursive=true 로만 삭제할 수 있습니다", abs)
+		}
+		if err := os.RemoveAll(abs); err != nil {
+			return nil, fmt.Errorf("디렉토리 삭제 실패 %s: %w", abs, err)
+		}
+		return map[string]any{"deleted": abs, "directory": true}, nil
+	}
+	if err := os.Remove(abs); err != nil {
+		return nil, fmt.Errorf("파일 삭제 실패 %s: %w", abs, err)
+	}
+	return map[string]any{"deleted": abs, "directory": false}, nil
+}
+
+// existsPath 는 경로 존재 여부를 확인한다.
+func existsPath(root, raw string) (any, error) {
+	abs, err := checkPath(root, raw)
+	if err != nil {
+		return nil, err
+	}
+	_, err = os.Lstat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]any{"path": abs, "exists": false}, nil
+		}
+		return nil, fmt.Errorf("존재 확인 실패 %s: %w", abs, err)
+	}
+	return map[string]any{"path": abs, "exists": true}, nil
+}

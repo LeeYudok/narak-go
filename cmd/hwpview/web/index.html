@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>hwpview — 원본·변환본 비교</title>
+<style>
+  :root {
+    --bg: #f4f4f5; --panel: #ffffff; --line: #e4e4e7; --text: #18181b; --muted: #71717a;
+    --accent: #2563eb; --bad: #dc2626; --good: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: grid; grid-template-columns: 240px 1fr; grid-template-rows: auto 1fr; }
+  header { grid-column: 1 / 3; display: flex; gap: 12px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; }
+  header .name { font-weight: 600; }
+  header label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #status .bad { color: var(--bad); font-weight: 600; }
+  #status .good { color: var(--good); }
+  aside { overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
+  #files { list-style: none; margin: 0; padding: 4px 0; }
+  #files li { padding: 5px 12px; cursor: pointer; word-break: break-all; }
+  #files li:hover { background: var(--bg); }
+  #files li.active { background: #dbeafe; font-weight: 600; }
+  #files li { display: flex; gap: 6px; align-items: flex-start; }
+  #files li .label { flex: 1; min-width: 0; }
+  #files li small { color: var(--muted); display: block; font-weight: 400; }
+  #files li .del { padding: 0 6px; border: none; background: none; color: var(--muted); font-size: 15px; line-height: 1.2; }
+  #files li .del:hover { color: var(--bad); }
+  #clear.armed { border-color: var(--bad); color: var(--bad); }
+  #drop { margin: 8px; padding: 14px 8px; border: 1px dashed var(--line); border-radius: 8px; text-align: center; color: var(--muted); }
+  #drop { display: block; cursor: pointer; }
+  #drop:hover, #drop:focus-visible { border-color: var(--accent); color: var(--text); outline: none; }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  #drop .pick { display: inline-block; margin-top: 8px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+  #pickFile { display: none; }
+  main { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; min-height: 0; }
+  main.solo { grid-template-columns: 1fr; }
+  main.solo .pane-src, main.solo .head-src { display: none; }
+  .head { padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; justify-content: space-between; color: var(--muted); }
+  .head b { color: var(--text); }
+  .pane { overflow: auto; padding: 16px; min-height: 0; }
+  .pane-src { border-right: 1px solid var(--line); }
+  .page { margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); position: relative; width: fit-content; }
+  .page svg { display: block; }
+  .page .no { position: absolute; top: 4px; right: -34px; color: var(--muted); font-size: 11px; }
+  .msg { color: var(--muted); padding: 24px; text-align: center; }
+  pre.log { white-space: pre-wrap; background: #18181b; color: #fafafa; padding: 12px; border-radius: 8px; font-size: 12px; max-height: 40vh; overflow: auto; }
+  pre.text { white-space: pre-wrap; background: #fff; padding: 16px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>hwpview</h1>
+  <span class="name" id="current">파일을 고르세요</span>
+  <button class="primary" id="convert" disabled>변환</button>
+  <label><input type="checkbox" id="watch" checked> 코드·파일 변경 시 자동 변환</label>
+  <label><input type="checkbox" id="sync" checked> 스크롤 동기화</label>
+  <label><input type="checkbox" id="solo"> 변환본만</label>
+  <label>배율
+    <select id="zoom">
+      <option value="0.5">50%</option><option value="0.75" selected>75%</option>
+      <option value="1">100%</option><option value="1.25">125%</option>
+    </select>
+  </label>
+  <span id="status"></span>
+</header>
+<aside>
+  <label id="drop" tabindex="0" title="클릭하거나 파일을 끌어 놓아 업로드">여기에 파일을 끌어 놓거나<br>눌러서 골라 업로드합니다<br><span class="pick">파일 선택</span><input id="pickFile" type="file" multiple accept=".hwp,.hwpx"></label>
+  <div style="padding: 0 8px 4px"><button id="clear" style="width: 100%">업로드·변환 결과 비우기</button></div>
+  <ul id="files"></ul>
+</aside>
+<main id="main">
+  <div class="head head-src"><span>원본 <b id="srcName"></b></span><span id="srcPages"></span></div>
+  <div class="head"><span>변환본 (nk → HWPX)</span><span id="outPages"></span></div>
+  <div class="pane pane-src" id="srcPane"><div class="msg">왼쪽 목록에서 파일을 고르세요.</div></div>
+  <div class="pane pane-out" id="outPane"></div>
+</main>
+<script type="module">
+import init, { HwpDocument } from '/rhwp/rhwp.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { files: [], current: '', codeStamp: '', filesStamp: '', busy: false, pending: false };
+
+// rhwp 렌더러가 글자 폭을 잴 때 호출한다.
+const measureCtx = document.createElement('canvas').getContext('2d');
+globalThis.measureTextWidth = (font, text) => { measureCtx.font = font; return measureCtx.measureText(text).width; };
+await init();
+
+const RENDERABLE = /\.(hwp|hwpx)$/i;
+const TEXTUAL = /\.(md|txt|html?|csv|json|xml)$/i;
+
+function setStatus(html) { $('status').innerHTML = html; }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+async function fetchBytes(url) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+// 문서를 페이지별 SVG로 그리고 쪽수를 돌려준다.
+function renderInto(pane, bytes) {
+  const doc = new HwpDocument(bytes);
+  try {
+    const count = doc.pageCount();
+    const zoom = Number($('zoom').value);
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < count; i++) {
+      const page = document.createElement('div');
+      page.className = 'page';
+      page.innerHTML = doc.renderPageSvg(i);
+      const svg = page.querySelector('svg');
+      if (svg) {
+        const w = parseFloat(svg.getAttribute('width')) || svg.viewBox.baseVal.width;
+        const h = parseFloat(svg.getAttribute('height')) || svg.viewBox.baseVal.height;
+        if (!svg.getAttribute('viewBox') && w && h) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        svg.setAttribute('width', w * zoom);
+        svg.setAttribute('height', h * zoom);
+      }
+      const no = document.createElement('span');
+      no.className = 'no';
+      no.textContent = i + 1;
+      page.append(no);
+      frag.append(page);
+    }
+    const top = pane.scrollTop;
+    pane.replaceChildren(frag);
+    pane.scrollTop = top;
+    return count;
+  } finally {
+    doc.free();
+  }
+}
+
+function showError(pane, title, log) {
+  pane.innerHTML = `<div class="msg">${esc(title)}</div>` + (log ? `<pre class="log">${esc(log)}</pre>` : '');
+}
+
+async function renderSource(name) {
+  $('srcName').textContent = name;
+  $('srcPages').textContent = '';
+  const pane = $('srcPane');
+  try {
+    if (RENDERABLE.test(name)) {
+      const n = renderInto(pane, await fetchBytes(`/api/src/${encodeURIComponent(name)}`));
+      $('srcPages').textContent = `${n}쪽`;
+      return n;
+    }
+    if (TEXTUAL.test(name)) {
+      const text = new TextDecoder().decode(await fetchBytes(`/api/src/${encodeURIComponent(name)}`));
+      pane.innerHTML = `<pre class="text">${esc(text)}</pre>`;
+      return null;
+    }
+    pane.innerHTML = '<div class="msg">이 형식은 원본 미리보기를 지원하지 않습니다.</div>';
+  } catch (e) {
+    showError(pane, `원본 렌더 실패: ${e.message || e}`);
+  }
+  return null;
+}
+
+async function convertCurrent() {
+  if (!state.current) return;
+  if (state.busy) { state.pending = true; return; }
+  state.busy = true;
+  $('convert').disabled = true;
+  const name = state.current;
+  setStatus('변환 중…');
+  try {
+    const srcPages = await renderSource(name);
+    const res = await fetch(`/api/convert/${encodeURIComponent(name)}`, { method: 'POST' });
+    if (!res.ok) throw new Error(await res.text());
+    const r = await res.json();
+    const timing = `${r.rebuilt ? `빌드 ${r.buildMs}ms · ` : ''}변환 ${r.convertMs}ms`;
+    if (!r.ok) {
+      showError($('outPane'), r.error, r.log);
+      $('outPages').textContent = '';
+      setStatus(`<span class="bad">실패</span> · ${timing}`);
+      return;
+    }
+    let outPages;
+    try {
+      outPages = renderInto($('outPane'), await fetchBytes(r.output));
+    } catch (e) {
+      showError($('outPane'), `변환본 렌더 실패: ${e.message || e}`, r.log);
+      setStatus(`<span class="bad">렌더 실패</span> · ${timing}`);
+      return;
+    }
+    $('outPages').textContent = `${outPages}쪽`;
+    let pages = '';
+    if (srcPages != null) {
+      pages = srcPages === outPages
+        ? ` · <span class="good">쪽수 일치 ${outPages}</span>`
+        : ` · <span class="bad">쪽수 ${srcPages} → ${outPages}</span>`;
+    }
+    const now = new Date();
+    const pad = (n, w = 2) => String(n).padStart(w, '0');
+    const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}.${pad(now.getMilliseconds(), 3)}`;
+    setStatus(`${time} · ${timing}${pages} · sha256 ${r.sha256.slice(0, 12)}`);
+  } catch (e) {
+    setStatus(`<span class="bad">오류</span> ${esc(e.message || e)}`);
+  } finally {
+    state.busy = false;
+    $('convert').disabled = false;
+    if (state.pending) { state.pending = false; convertCurrent(); }
+  }
+}
+
+async function loadFiles() {
+  state.files = await (await fetch('/api/files', { cache: 'no-store' })).json();
+  const ul = $('files');
+  ul.replaceChildren(...state.files.map((f) => {
+    const li = document.createElement('li');
+    li.dataset.name = f.name;
+    li.innerHTML = `<span class="label">${esc(f.name)}<small>${(f.size / 1024).toFixed(1)} KB · ${f.uploaded ? '업로드' : '-dir 원본'}</small></span>`;
+    li.classList.toggle('active', f.name === state.current);
+    li.onclick = () => select(f.name);
+    if (f.uploaded) {
+      const del = document.createElement('button');
+      del.className = 'del';
+      del.title = '이 업로드와 변환 결과 삭제';
+      del.textContent = '×';
+      del.onclick = (e) => { e.stopPropagation(); removeFile(f.name); };
+      li.append(del);
+    }
+    return li;
+  }));
+}
+
+function select(name) {
+  state.current = name;
+  location.hash = encodeURIComponent(name);
+  $('current').textContent = name;
+  for (const li of $('files').children) li.classList.toggle('active', li.dataset.name === name);
+  convertCurrent();
+}
+
+function resetView() {
+  state.current = '';
+  history.replaceState(null, '', location.pathname);
+  $('current').textContent = '파일을 고르세요';
+  $('convert').disabled = true;
+  $('srcName').textContent = '';
+  $('srcPages').textContent = '';
+  $('outPages').textContent = '';
+  $('srcPane').innerHTML = '<div class="msg">왼쪽 목록에서 파일을 고르세요.</div>';
+  $('outPane').replaceChildren();
+}
+
+async function removeFile(name) {
+  const res = await fetch(`/api/files/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  if (!res.ok) { setStatus(`<span class="bad">삭제 실패</span> ${esc(await res.text())}`); return; }
+  if (state.current === name) resetView();
+  await loadFiles();
+  setStatus(`${esc(name)} 삭제`);
+}
+
+// 한 번 누르면 확인 상태가 되고, 3초 안에 다시 누르면 비운다.
+let clearTimer = 0;
+$('clear').onclick = async () => {
+  const btn = $('clear');
+  if (!btn.classList.contains('armed')) {
+    btn.classList.add('armed');
+    btn.textContent = '한 번 더 누르면 비웁니다';
+    clearTimer = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = '업로드·변환 결과 비우기'; }, 3000);
+    return;
+  }
+  clearTimeout(clearTimer);
+  btn.classList.remove('armed');
+  btn.textContent = '업로드·변환 결과 비우기';
+  const res = await fetch('/api/files', { method: 'DELETE' });
+  if (!res.ok) { setStatus(`<span class="bad">비우기 실패</span> ${esc(await res.text())}`); return; }
+  const r = await res.json();
+  await loadFiles();
+  if (!state.files.some((f) => f.name === state.current)) resetView();
+  setStatus(`업로드 ${r.removed}개 삭제`);
+};
+
+// 코드나 샘플 파일이 바뀌면 다시 변환한다.
+async function poll() {
+  try {
+    const s = await (await fetch('/api/stamp', { cache: 'no-store' })).json();
+    const first = !state.codeStamp;
+    const codeChanged = !first && s.code !== state.codeStamp;
+    const filesChanged = !first && s.files !== state.filesStamp;
+    state.codeStamp = s.code;
+    state.filesStamp = s.files;
+    if (filesChanged) await loadFiles();
+    if ((codeChanged || filesChanged) && $('watch').checked) convertCurrent();
+  } catch { /* 서버 재시작 중 */ }
+  setTimeout(poll, 1500);
+}
+
+function syncScroll(from, to) {
+  let lock = false;
+  from.addEventListener('scroll', () => {
+    if (!$('sync').checked || lock) return;
+    const ratio = from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight);
+    lock = true;
+    to.scrollTop = ratio * (to.scrollHeight - to.clientHeight);
+    requestAnimationFrame(() => { lock = false; });
+  });
+}
+syncScroll($('srcPane'), $('outPane'));
+syncScroll($('outPane'), $('srcPane'));
+
+$('convert').onclick = convertCurrent;
+$('zoom').onchange = convertCurrent;
+$('solo').onchange = () => $('main').classList.toggle('solo', $('solo').checked);
+
+const drop = $('drop');
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+// upload sends files to the uploads folder, the same way for a drop and a
+// file picked in the dialog, then selects the last one that arrived.
+async function upload(files) {
+  let last = '';
+  for (const file of files) {
+    const res = await fetch(`/api/upload/${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+    if (res.ok) last = file.name; else setStatus(`<span class="bad">업로드 실패</span> ${esc(await res.text())}`);
+  }
+  await loadFiles();
+  if (last) select(last);
+}
+drop.ondrop = (e) => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  upload([...e.dataTransfer.files]);
+};
+const pick = $('pickFile');
+pick.onchange = () => {
+  const files = [...pick.files];
+  pick.value = '';
+  upload(files);
+};
+drop.onkeydown = (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick.click(); }
+};
+
+await loadFiles();
+const initial = decodeURIComponent(location.hash.slice(1));
+if (initial && state.files.some((f) => f.name === initial)) select(initial);
+poll();
+</script>
+</body>
+</html>

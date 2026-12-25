@@ -1,0 +1,15 @@
+# All checks live in scripts/go/buildcheck (AGENTS.md §4). Keep this file to the
+# one call so a later Forgejo workflow can mirror it without duplicating logic.
+check:
+  image: golang:1.27.4
+  variables:
+    GIT_DEPTH: "0"
+    BASE_BRANCH: "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        BASE_BRANCH: "${CI_DEFAULT_BRANCH}"
+  script:
+    - git fetch --no-tags origin "${BASE_BRANCH}"
+    - go run ./scripts/go/buildcheck -base-ref "origin/${BASE_BRANCH}"
