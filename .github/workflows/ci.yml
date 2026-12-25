@@ -34,6 +34,7 @@ jobs:
       image: rockylinux/rockylinux:9.8
     steps:
       - name: Install base tools
+        shell: /usr/bin/bash -e {0}
         run: dnf install -y --setopt=install_weak_deps=False git tar gzip && dnf clean all
       - uses: actions/checkout@v4
         with:
@@ -43,4 +44,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Run buildcheck
-        run: go run ./scripts/go/buildcheck -base-ref origin/main
+        shell: /usr/bin/bash -e {0}
+        run: |
+          export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+          go run ./scripts/go/buildcheck -base-ref origin/main
