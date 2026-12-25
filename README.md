@@ -104,6 +104,11 @@ go run ./cmd/nk --version
 민감정보 후보나 미검사 항목이 있으면 작업을 중단하며, 매칭된 값은 출력하지 않습니다.
 다른 클론에서도 설치 명령을 실행해야 합니다.
 
+### 지원 운영체제
+
+Windows, macOS, Linux(Ubuntu·Rocky Linux 9.8)를 지원합니다. CI가 네 환경에서 같은 `buildcheck`를 실행합니다.
+Rocky Linux 9.8 기본 저장소의 Go는 `go.mod`가 요구하는 버전보다 낮을 수 있으므로, `go version`을 확인하고 필요하면 공식 배포본을 설치합니다.
+
 ### 플랫폼별 `nk` 단일 바이너리 크로스 컴파일 (`CGO_ENABLED=0`)
 
 ```bash
