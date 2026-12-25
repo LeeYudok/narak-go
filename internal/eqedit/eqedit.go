@@ -55,7 +55,12 @@ func ToLaTeX(script string) string {
 	}
 	tokens := tokenize(script)
 	p := &parser{tokens: tokens}
-	parts := p.parseSeq("")
+	parts := p.parseSeq("", nil)
+	for !p.eof() {
+		// A stray closing brace must not drop the rest of the script.
+		p.next()
+		parts = p.parseSeq("", parts)
+	}
 	out := joinLaTeX(parts)
 	return strings.TrimSpace(out)
 }
@@ -150,14 +155,14 @@ func (p *parser) next() token {
 	return t
 }
 
-func (p *parser) parseSeq(stopPunct string) []string {
-	var parts []string
+// parseSeq appends terms to parts until a closing brace or the stop word.
+func (p *parser) parseSeq(stopWord string, parts []string) []string {
 	for !p.eof() {
 		t := p.peek()
 		if t.kind == tokRBrace {
 			break
 		}
-		if stopPunct != "" && t.kind == tokWord && strings.EqualFold(t.val, stopPunct) {
+		if stopWord != "" && t.kind == tokWord && strings.EqualFold(t.val, stopWord) {
 			break
 		}
 		if t.kind == tokSpace {
@@ -168,60 +173,24 @@ func (p *parser) parseSeq(stopPunct string) []string {
 			continue
 		}
 		if t.kind == tokWord {
-			low := strings.ToLower(t.val)
-			switch low {
-			case "rm", "it", "bold", "boldit", "nobold", "nonitalic":
+			if isStyleWord(t.val) {
 				p.next()
 				continue
+			}
+			switch strings.ToLower(t.val) {
 			case "over":
 				p.next()
 				num := popLastTerm(&parts)
-				den := p.parsePrimary()
+				den := p.parseTerm()
 				parts = append(parts, `\frac{`+num+`}{`+den+`}`)
-				continue
-			case "sqrt":
-				p.next()
-				arg := p.parsePrimary()
-				parts = append(parts, `\sqrt{`+arg+`}`)
-				continue
-			case "root":
-				p.next()
-				idx := p.parsePrimary()
-				if !p.eof() && p.peek().kind == tokWord && strings.EqualFold(p.peek().val, "of") {
-					p.next()
-				}
-				rad := p.parsePrimary()
-				parts = append(parts, `\sqrt[`+idx+`]{`+rad+`}`)
-				continue
-			case "left":
-				p.next()
-				if !p.eof() {
-					delim := escapeDelim(p.next().val)
-					parts = append(parts, `\left`+delim)
-				}
-				continue
-			case "right":
-				p.next()
-				if !p.eof() {
-					delim := escapeDelim(p.next().val)
-					parts = append(parts, `\right`+delim)
-				}
 				continue
 			case "from":
 				p.next()
-				arg := p.parsePrimary()
-				parts = append(parts, `_{`+arg+`}`)
+				parts = append(parts, `_{`+p.parseArg()+`}`)
 				continue
 			case "to":
 				p.next()
-				arg := p.parsePrimary()
-				parts = append(parts, `^{`+arg+`}`)
-				continue
-			}
-			if cmd, ok := accents[low]; ok {
-				p.next()
-				arg := p.parsePrimary()
-				parts = append(parts, cmd+`{`+arg+`}`)
+				parts = append(parts, `^{`+p.parseArg()+`}`)
 				continue
 			}
 		}
@@ -230,38 +199,109 @@ func (p *parser) parseSeq(stopPunct string) []string {
 	return parts
 }
 
+// parseTerm parses one argument together with its trailing subscripts and superscripts.
+func (p *parser) parseTerm() string {
+	parts := []string{p.parseArg()}
+	for !p.eof() && p.peek().kind == tokPunct && (p.peek().val == "_" || p.peek().val == "^") {
+		parts = append(parts, p.parsePrimary())
+	}
+	return joinLaTeX(parts)
+}
+
+// parseArg parses a command argument, skipping explicit spaces and font style words.
+func (p *parser) parseArg() string {
+	for !p.eof() && (p.peek().kind == tokSpace || p.peek().kind == tokWord && isStyleWord(p.peek().val)) {
+		p.next()
+	}
+	return p.parsePrimary()
+}
+
+// parsePrimary parses one unit. It leaves a closing brace for the enclosing group.
 func (p *parser) parsePrimary() string {
-	if p.eof() {
+	if p.eof() || p.peek().kind == tokRBrace {
 		return ""
 	}
 	t := p.next()
 	switch t.kind {
 	case tokLBrace:
-		inner := p.parseSeq("")
-		if !p.eof() && p.peek().kind == tokRBrace {
+		inner := p.parseSeq("", nil)
+		if !p.eof() {
 			p.next()
 		}
 		return joinLaTeX(inner)
 	case tokWord:
-		if cmd, ok := greekAndSymbols[t.val]; ok {
-			return cmd
-		}
-		if cmd, ok := greekAndSymbols[strings.ToLower(t.val)]; ok {
-			return cmd
-		}
-		return t.val
+		return p.parseWord(t.val)
 	case tokPunct:
 		if t.val == "_" || t.val == "^" {
-			return t.val + `{` + p.parsePrimary() + `}`
+			return t.val + `{` + p.parseArg() + `}`
 		}
 		return t.val
-	case tokSpace:
-		return " "
 	default:
 		return t.val
 	}
 }
 
+// parseWord converts a word that has already been consumed, reading its arguments if any.
+func (p *parser) parseWord(word string) string {
+	low := strings.ToLower(word)
+	switch low {
+	case "sqrt":
+		return `\sqrt{` + p.parseArg() + `}`
+	case "root":
+		idx := p.parseArg()
+		if !p.eof() && p.peek().kind == tokWord && strings.EqualFold(p.peek().val, "of") {
+			p.next()
+		}
+		return `\sqrt[` + idx + `]{` + p.parseArg() + `}`
+	case "left":
+		return p.parseLeftRight()
+	case "right":
+		// Without a matching left, \right is invalid LaTeX; keep only the delimiter.
+		if p.eof() {
+			return ""
+		}
+		return escapeDelim(p.next().val)
+	}
+	if cmd, ok := accents[low]; ok {
+		return cmd + `{` + p.parseArg() + `}`
+	}
+	if cmd, ok := greekAndSymbols[word]; ok {
+		return cmd
+	}
+	if cmd, ok := greekAndSymbols[low]; ok {
+		return cmd
+	}
+	return word
+}
+
+// parseLeftRight parses the rest of a left ... right pair as one term.
+// A missing delimiter becomes "." so that the LaTeX pair stays balanced.
+func (p *parser) parseLeftRight() string {
+	if p.eof() {
+		return ""
+	}
+	open := escapeDelim(p.next().val)
+	inner := joinLaTeX(p.parseSeq("right", nil))
+	end := "."
+	if !p.eof() && p.peek().kind == tokWord {
+		p.next()
+		if !p.eof() {
+			end = escapeDelim(p.next().val)
+		}
+	}
+	return joinLaTeX([]string{`\left` + open, inner, `\right` + end})
+}
+
+func isStyleWord(word string) bool {
+	switch strings.ToLower(word) {
+	case "rm", "it", "bold", "boldit", "nobold", "nonitalic":
+		return true
+	default:
+		return false
+	}
+}
+
+// popLastTerm removes the last term, including the base of any trailing scripts.
 func popLastTerm(parts *[]string) string {
 	s := *parts
 	for len(s) > 0 && s[len(s)-1] == " " {
@@ -271,9 +311,13 @@ func popLastTerm(parts *[]string) string {
 		*parts = s
 		return ""
 	}
-	last := s[len(s)-1]
-	*parts = s[:len(s)-1]
-	return last
+	start := len(s) - 1
+	for start > 0 && s[start-1] != " " && (strings.HasPrefix(s[start], "_") || strings.HasPrefix(s[start], "^")) {
+		start--
+	}
+	term := joinLaTeX(s[start:])
+	*parts = s[:start]
+	return term
 }
 
 func escapeDelim(d string) string {
@@ -287,29 +331,32 @@ func escapeDelim(d string) string {
 
 func joinLaTeX(parts []string) string {
 	var b strings.Builder
-	for i, part := range parts {
+	prev := ""
+	for _, part := range parts {
 		if part == "" {
 			continue
 		}
-		if i > 0 && part != " " {
-			prev := parts[i-1]
-			if needsSpace(prev, part) {
-				b.WriteByte(' ')
-			}
+		if needsSpace(prev, part) {
+			b.WriteByte(' ')
 		}
 		b.WriteString(part)
+		prev = part
 	}
 	return strings.ReplaceAll(b.String(), "  ", " ")
 }
 
+// needsSpace reports whether prev ends in a LaTeX command that would absorb cur.
 func needsSpace(prev, cur string) bool {
-	if prev == "" || cur == "" || prev == " " || cur == " " {
+	name := strings.TrimRightFunc(prev, isASCIILetter)
+	if name == prev || !strings.HasSuffix(name, `\`) {
 		return false
 	}
-	last := rune(prev[len(prev)-1])
-	first := rune(cur[0])
-	if strings.HasPrefix(prev, `\`) && unicode.IsLetter(last) && unicode.IsLetter(first) {
-		return true
+	for _, first := range cur {
+		return unicode.IsLetter(first)
 	}
 	return false
+}
+
+func isASCIILetter(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
 }
