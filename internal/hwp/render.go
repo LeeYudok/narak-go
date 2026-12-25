@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"narak/internal/docir"
 	"narak/internal/eqedit"
 	"narak/internal/xlsx/model"
 )
@@ -205,6 +206,11 @@ func writeTable(w io.Writer, grid [][]string, merges []model.MergeRange) {
 		fmt.Fprintf(w, "|%s|\n", mdCells(make([]string, cols)))
 		fmt.Fprintf(w, "|%s\n", separator(cols))
 		fmt.Fprintln(w)
+		return
+	}
+	if docir.HasMergedCells(len(grid), cols, merges) {
+		docir.WriteHTMLTable(w, grid, merges)
+		fmt.Fprint(w, "\n\n")
 		return
 	}
 	// The first grid row is the table header.
