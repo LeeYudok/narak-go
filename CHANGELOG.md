@@ -2,7 +2,12 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-26
+
 - `cmd/gitea`의 내장 서버 주소를 없애고 `-server`를 필수로 바꿨습니다.
+- `.gitattributes`를 추가해 Windows 클론 시 LF 줄바꿈을 유지하도록 수정했습니다.
+- Windows에서 `cmd/internal/ole`의 `go vet` 경고 13건(`unsafe.Pointer`, `reflect.SliceHeader`)과 `TestExcepInfoMethods` 크래시(`SysAllocString("")` 사용)를 수정했습니다.
+- Windows에서 미등록 COM 테스트 서버(`0x80040154`) 테스트와 WSL `bash.exe` 기반 `cmd/rewritebench` 체커 스텝을 `t.Skip` 처리했습니다.
 
 ## [0.2.0] - 2026-12-21
 
