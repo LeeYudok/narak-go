@@ -212,7 +212,7 @@ func safeArrayDestroyDescriptor(safearray *SafeArray) (err error) {
 // AKA: SafeArrayGetDim in Windows API.
 func safeArrayGetDim(safearray *SafeArray) (dimensions *uint32, err error) {
 	l, _, err := procSafeArrayGetDim.Call(uintptr(unsafe.Pointer(safearray)))
-	dimensions = (*uint32)(unsafe.Pointer(l))
+	dimensions = *(**uint32)(unsafe.Pointer(&l))
 	return
 }
 
@@ -221,7 +221,7 @@ func safeArrayGetDim(safearray *SafeArray) (dimensions *uint32, err error) {
 // AKA: SafeArrayGetElemsize in Windows API.
 func safeArrayGetElementSize(safearray *SafeArray) (length *uint32, err error) {
 	l, _, err := procSafeArrayGetElemsize.Call(uintptr(unsafe.Pointer(safearray)))
-	length = (*uint32)(unsafe.Pointer(l))
+	length = *(**uint32)(unsafe.Pointer(&l))
 	return
 }
 
@@ -327,7 +327,7 @@ func safeArrayPutElement(safearray *SafeArray, index int64, element uintptr) (er
 		procSafeArrayPutElement.Call(
 			uintptr(unsafe.Pointer(safearray)),
 			uintptr(unsafe.Pointer(&index)),
-			uintptr(unsafe.Pointer(element))))
+			element))
 	return
 }
 
