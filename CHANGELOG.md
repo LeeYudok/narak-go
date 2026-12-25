@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - HWP 수식(EqEdit)을 Markdown의 인라인 LaTeX(`$...$`)로 변환합니다. 분모·첨자 안의 `sqrt`·`root`·장식과 첨자가 붙은 분자·분모를 한 항으로 묶고, 짝이 맞지 않는 괄호 뒤의 내용도 보존합니다.
-- Ubuntu와 Windows에서 `buildcheck`를 실행하는 GitHub Actions CI를 추가했습니다.
+- Ubuntu, Windows, macOS, Rocky Linux 9.8에서 `buildcheck`를 실행하는 GitHub Actions CI를 추가했습니다.
 
 ## [0.2.1] - 2026-12-26
 
