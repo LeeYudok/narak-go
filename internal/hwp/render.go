@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"narak/internal/eqedit"
 	"narak/internal/xlsx/model"
 )
 
@@ -94,6 +95,12 @@ func (r *mdRenderer) renderAnchoredControls(p *Paragraph) {
 					r.endnotes = append(r.endnotes, note)
 				} else {
 					r.footnotes = append(r.footnotes, note)
+				}
+			}
+		case "eqed":
+			if script, ok := DecodeEqEdit(c); ok {
+				if md := eqedit.ToInlineMarkdown(script); md != "" {
+					fmt.Fprintf(r.w, "\n%s\n", md)
 				}
 			}
 		}
