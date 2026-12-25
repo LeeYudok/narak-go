@@ -486,7 +486,7 @@ func writeSheet(w io.Writer, s model.Sheet, imgRefs []string) error {
 		fmt.Fprintln(w, `## `+s.Name)
 	}
 	for _, reg := range regions {
-		t := tableForRegion(grid, reg)
+		t := tableForRegion(grid, reg, s.Merges)
 		if t == `` {
 			continue
 		}
@@ -755,7 +755,7 @@ func regions(g *grid) []region {
 // tableForRegion renders one region as a GFM table. The region's first row is
 // the header; the first grid row of a sheet is already the header row, so it
 // is emitted with a separator line beneath it.
-func tableForRegion(g *grid, reg region) string {
+func tableForRegion(g *grid, reg region, merges []model.MergeRange) string {
 	h := reg.r1 - reg.r0 + 1
 	c := reg.c1 - reg.c0 + 1
 	if h == 0 || c == 0 {
@@ -769,6 +769,20 @@ func tableForRegion(g *grid, reg region) string {
 			row[cc] = g.rows[r][reg.c0+cc]
 		}
 		cells = append(cells, row)
+	}
+	var localMerges []model.MergeRange
+	for _, m := range merges {
+		if m.R0 >= reg.r0 && m.R1 <= reg.r1 && m.C0 >= reg.c0 && m.C1 <= reg.c1 {
+			localMerges = append(localMerges, model.MergeRange{
+				R0: m.R0 - reg.r0, C0: m.C0 - reg.c0,
+				R1: m.R1 - reg.r0, C1: m.C1 - reg.c0,
+			})
+		}
+	}
+	if docir.HasMergedCells(h, c, localMerges) {
+		var b strings.Builder
+		docir.WriteHTMLTable(&b, cells, localMerges)
+		return b.String()
 	}
 	// Use the first row as header for the table.
 	var b strings.Builder
