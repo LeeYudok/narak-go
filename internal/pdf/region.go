@@ -40,9 +40,30 @@ func documentStyle(pages []pageText) bodyStyle {
 
 // markdown 은 쪽의 글을 읽는 순서로 늘어놓고 표와 제목을 표시한다.
 func (t pageText) markdown(style bodyStyle) string {
-	var sb strings.Builder
-	writeRegion(&sb, placeTables(t.runs, t.rules), style, 0)
-	return sb.String()
+	w := pageWriter{style: style, hints: t.hints}
+	w.hints.used = make([]bool, len(t.hints.bookmarks))
+	upright, turned := splitTurned(placeTables(t.runs, t.rules))
+	w.region(upright, 0)
+	for _, ln := range buildLines(turned) {
+		w.sb.WriteString(joinCells(splitLine(ln)) + "\n")
+	}
+	return w.sb.String()
+}
+
+// splitTurned 는 표 밖에서 쪽의 글과 다르게 누운 글을 떼어 바로 세운다. 여백에 세로로
+// 쓴 글이 본문 줄에 섞이지 않는다.
+func splitTurned(runs []TextRun) (upright, turned []TextRun) {
+	for _, r := range runs {
+		if r.turn == 0 {
+			upright = append(upright, r)
+			continue
+		}
+		start := mulMatrix([6]float64{1, 0, 0, 1, r.X, r.Y}, quarterTurns[r.turn])
+		end := mulMatrix([6]float64{1, 0, 0, 1, r.End, r.endY}, quarterTurns[r.turn])
+		r.X, r.Y, r.End, r.turn = start[4], start[5], end[4], 0
+		turned = append(turned, r)
+	}
+	return upright, turned
 }
 
 // pageMarkdown 은 괘선 정보가 없는 런만으로 쪽의 마크다운을 만든다.
@@ -53,12 +74,19 @@ func pageMarkdown(runs []TextRun) string {
 
 const maxRegionDepth = 16
 
-// writeRegion 은 단으로 나뉜 구역을 위, 왼쪽, 오른쪽, 아래 순서로 쓴다.
-func writeRegion(sb *strings.Builder, runs []TextRun, style bodyStyle, depth int) {
+// pageWriter 는 쪽 하나의 마크다운을 쓴다.
+type pageWriter struct {
+	sb    strings.Builder
+	style bodyStyle
+	hints pageHints
+}
+
+// region 은 단으로 나뉜 구역을 위, 왼쪽, 오른쪽, 아래 순서로 쓴다.
+func (w *pageWriter) region(runs []TextRun, depth int) {
 	lines := buildLines(runs)
 	g, ok := findGutter(lines)
 	if !ok || depth >= maxRegionDepth {
-		writeLines(sb, lines, style)
+		w.lines(lines)
 		return
 	}
 	var parts [4][]TextRun
@@ -78,7 +106,7 @@ func writeRegion(sb *strings.Builder, runs []TextRun, style bodyStyle, depth int
 	}
 	for _, part := range parts {
 		if len(part) > 0 {
-			writeRegion(sb, part, style, depth+1)
+			w.region(part, depth+1)
 		}
 	}
 }
@@ -212,34 +240,35 @@ func (c *columnShape) isProse() bool {
 		medianFloat(c.widths) >= minColumnFill*(c.x1-c.x0)
 }
 
-// writeLines 는 한 단 안의 줄을 차례로 쓰면서 괘선 없는 표와 제목을 찾는다.
-func writeLines(sb *strings.Builder, lines []textLine, style bodyStyle) {
+// lines 는 한 단 안의 줄을 차례로 쓰면서 괘선 없는 표와 제목을 찾는다.
+func (w *pageWriter) lines(lines []textLine) {
 	rows := make([]lineCells, len(lines))
 	for i, ln := range lines {
 		rows[i] = splitCells(ln)
 	}
+	marked := w.hints.markedHeadings(lines, rows, w.style)
 	plain := 0 // 이 줄까지는 제목이 아닌 것으로 이미 정했다.
 	loose := 0 // 이 줄까지는 표가 아닌 것으로 이미 정했다.
 	for i := 0; i < len(lines); {
-		if i >= loose {
-			n, ok := writeAlignedTable(sb, rows[i:])
+		level, n := marked[i].level, marked[i].lines
+		if level == 0 && i >= loose {
+			end := i + 1 // 문서가 밝힌 제목은 표에 넣지 않는다.
+			for end < len(lines) && marked[end].level == 0 {
+				end++
+			}
+			size, ok := writeAlignedTable(&w.sb, rows[i:end])
 			if ok {
-				i += n
+				i += size
 				continue
 			}
-			loose = i + n
+			loose = i + size
 		}
-		level, n := 0, 0
-		if i >= plain {
-			level, n = headingAt(lines[i:], rows[i:], style)
+		if level == 0 && i >= plain {
+			level, n = w.headingAt(lines, rows, i)
 			plain = i + n
 		}
 		if level > 0 {
-			parts := make([]string, 0, n)
-			for _, row := range rows[i : i+n] {
-				parts = append(parts, row.text())
-			}
-			sb.WriteString(strings.Repeat("#", level) + " " + strings.Join(parts, " ") + "\n")
+			w.sb.WriteString(strings.Repeat("#", level) + " " + joinRows(rows[i:i+n]) + "\n")
 			i += n
 			continue
 		}
@@ -253,10 +282,10 @@ func writeLines(sb *strings.Builder, lines []textLine, style bodyStyle) {
 			}
 		}
 		if len(words) > 0 {
-			sb.WriteString(joinCells(splitLine(textLine{size: lines[i].size, chunks: words})) + "\n")
+			w.sb.WriteString(joinCells(splitLine(textLine{size: lines[i].size, chunks: words})) + "\n")
 		}
 		for _, table := range tables {
-			sb.WriteString(table)
+			w.sb.WriteString(table)
 		}
 		i++
 	}
@@ -267,38 +296,46 @@ const (
 	maxHeadingUnits = 200
 )
 
-// headingAt 은 lines 의 첫머리에서 모양이 같은 줄 묶음을 찾아, 제목이면 그 단계와 줄 수를,
+// headingAt 은 at 번째 줄부터 모양이 같은 줄 묶음을 찾아, 제목이면 그 단계와 줄 수를,
 // 제목이 아니면 0 과 줄 수를 돌려준다.
 // 본문보다 큰 글자이거나, 본문이 굵지 않은 문서에서 줄 전체가 굵으면 제목이다.
-func headingAt(lines []textLine, rows []lineCells, style bodyStyle) (int, int) {
-	size, bold, ok := lineStyle(lines[0])
-	if !ok || style.size <= 0 {
-		return 0, 0
+// 본문과 모양이 같아도 장의 이름이 홀로 서 있으면 제목이다.
+func (w *pageWriter) headingAt(lines []textLine, rows []lineCells, at int) (int, int) {
+	size, bold, ok := lineStyle(lines[at])
+	if !ok || w.style.size <= 0 || w.notHeading(lines[at], rows[at]) {
+		return 0, 1
 	}
-	ratio := size / style.size
+	ratio := size / w.style.size
 	big := ratio >= 1.15
-	if !big && (!bold || style.bold || ratio < 0.95) {
-		return 0, 0
+	if !big && (!bold || w.style.bold || ratio < 0.95) {
+		if ratio >= 0.95 && len(rows[at]) <= 2 && standsAlone(lines, rows, at) {
+			return chapterLevel(rows[at].text()), 1
+		}
+		return 0, 1
 	}
-	n, units := 1, textUnits(rows[0].text())
-	for n < len(lines) {
-		s, b, ok := lineStyle(lines[n])
-		if !ok || math.Abs(s-size) > 0.5 || b != bold || lines[n-1].y-lines[n].y > 1.8*size {
+	n, units := 1, textUnits(rows[at].text())
+	for at+n < len(lines) {
+		s, b, ok := lineStyle(lines[at+n])
+		if !ok || math.Abs(s-size) > 0.5 || b != bold || lines[at+n-1].y-lines[at+n].y > headingGap(rows[at+n])*size {
 			break
 		}
-		units += textUnits(rows[n].text())
+		units += textUnits(rows[at+n].text())
 		n++
 	}
-	for _, row := range rows[:n] {
+	if n > maxHeadingLines || units > maxHeadingUnits {
+		return 0, n
+	}
+	n = w.headingLines(lines[at:at+n], rows[at:at+n])
+	for _, row := range rows[at : at+n] {
 		if len(row) >= 3 {
 			return 0, n // 여러 칸으로 나뉜 줄은 표나 나란한 글이다.
 		}
 	}
-	text := rows[0].text()
-	if n > maxHeadingLines || units > maxHeadingUnits || !hasWord(text) || isCaption(text) || isListItem(text) {
+	text := rows[at].text()
+	if !hasWord(text) || isCaption(text) || isListItem(text) {
 		return 0, n
 	}
-	if ratio < 1.3 && (startsLower(text) || strings.HasSuffix(rows[n-1].text(), ".")) {
+	if ratio < 1.3 && (startsLower(text) || strings.HasSuffix(rows[at+n-1].text(), ".") && chapterLevel(text) == 0) {
 		return 0, n
 	}
 	switch {
@@ -308,6 +345,37 @@ func headingAt(lines []textLine, rows []lineCells, style bodyStyle) (int, int) {
 		return 2, n
 	}
 	return 3, n
+}
+
+// headingGap 은 다음 줄이 같은 제목이려면 넘지 않아야 할 줄 간격(글자 크기 기준)이다.
+// 소문자로 시작하는 줄은 앞줄에서 이어진 글이라 조금 더 떨어져도 된다.
+func headingGap(next lineCells) float64 {
+	if startsLower(next.text()) {
+		return 2.4
+	}
+	return 1.8
+}
+
+// headingLines 는 모양이 같은 줄 묶음에서 첫 제목이 차지하는 줄 수다. 절 번호로 시작하는
+// 줄과, 앞의 줄 간격보다 눈에 띄게 떨어진 줄은 다른 제목이다.
+func (w *pageWriter) headingLines(lines []textLine, rows []lineCells) int {
+	for n := 1; n < len(lines); n++ {
+		gap := lines[n-1].y - lines[n].y
+		if startsSection(rows[n].text()) || w.notHeading(lines[n], rows[n]) || isListItem(rows[n].text()) ||
+			n > 1 && gap > 1.3*(lines[0].y-lines[1].y) {
+			return n
+		}
+	}
+	return len(lines)
+}
+
+// notHeading 은 모양과 관계없이 제목이 아닌 줄인지 본다. 태그가 표나 차례라고 밝힌 글,
+// 쪽마다 되풀이되는 머리말, 쪽 번호가 붙은 차례다.
+func (w *pageWriter) notHeading(ln textLine, row lineCells) bool {
+	if role, ok := lineRole(ln); ok && role.plain {
+		return true
+	}
+	return w.hints.isRunning(ln, row, w.style) || ln.size < largeHeading*w.style.size && isContentsLine(row)
 }
 
 // lineStyle 은 줄에서 가장 많이 쓰인 글자 크기와, 줄 전체가 굵은지를 돌려준다.

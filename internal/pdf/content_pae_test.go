@@ -82,10 +82,10 @@ ET`)
 	m := &contentMachine{ctm: [6]float64{1, 0, 0, 1, 0, 0}}
 	m.process(tokenizeContent(stream))
 	want := []TextRun{
-		{Text: "A", X: 40, Y: 100, Size: 10, End: 45},
-		{Text: "B C", X: 47, Y: 100, Size: 10, End: 66},
-		{Text: "next", X: 40, Y: 86, Size: 10, End: 63},
-		{Text: "last", X: 40, Y: 72, Size: 10, End: 63},
+		{Text: "A", X: 40, Y: 100, Size: 10, End: 45, endY: 100},
+		{Text: "B C", X: 47, Y: 100, Size: 10, End: 66, endY: 100},
+		{Text: "next", X: 40, Y: 86, Size: 10, End: 63, endY: 86},
+		{Text: "last", X: 40, Y: 72, Size: 10, End: 63, endY: 72},
 	}
 	if !slices.Equal(m.runs, want) {
 		t.Fatalf("text runs = %+v, want %+v", m.runs, want)
