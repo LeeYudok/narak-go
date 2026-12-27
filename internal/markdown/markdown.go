@@ -175,7 +175,7 @@ func renderHWPX(path string) (string, error) {
 	var sb strings.Builder
 	for _, b := range blocks {
 		if b.Sheet != nil {
-			if err := writeSheet(&sb, *b.Sheet, nil); err != nil {
+			if err := writeTableBlock(&sb, *b.Sheet); err != nil {
 				return "", err
 			}
 			continue
@@ -239,7 +239,7 @@ func renderHWPML(path string) (string, error) {
 			continue
 		}
 		if b.Sheet != nil {
-			if err := writeSheet(&sb, *b.Sheet, nil); err != nil {
+			if err := writeTableBlock(&sb, *b.Sheet); err != nil {
 				return "", err
 			}
 			continue
@@ -469,6 +469,14 @@ func ConvertDetectedToMarkdown(path, outDir string, r detect.Result) (string, er
 		}
 	}
 	return nonEmpty(path)(strings.TrimRight(sb.String(), "\n"), nil)
+}
+
+// writeTableBlock renders a table of a document body. Its Sheet name is an
+// internal label ("section0#table1"), not text of the document, so it is not
+// written as a heading.
+func writeTableBlock(w io.Writer, s model.Sheet) error {
+	s.Name = ""
+	return writeSheet(w, s, nil)
 }
 
 // writeSheet renders a sheet's merged-aware cell grid as Markdown tables,

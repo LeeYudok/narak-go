@@ -41,14 +41,14 @@ func TestConvertToMarkdown_hml(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConvertToMarkdown(hml) 오류: %v", err)
 	}
-	for _, want := range []string{"앞 문단", "뒤 문단", "section0#table1", "|1|2|"} {
+	for _, want := range []string{"앞 문단", "뒤 문단", "|1|2|"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("결과에 %q 없음. 결과=%q", want, md)
 		}
 	}
 	iFront := strings.Index(md, "앞 문단")
 	iMiddle := strings.Index(md, "목록")
-	iTable := strings.Index(md, "section0#table1")
+	iTable := strings.Index(md, "|1|2|")
 	iBack := strings.Index(md, "뒤 문단")
 	if iFront < 0 || iMiddle < 0 || iTable < 0 || iBack < 0 || !(iFront < iMiddle && iMiddle < iTable && iTable < iBack) {
 		t.Errorf("문서 순서 유지 실패 (앞=%d 목록=%d 표=%d 뒤=%d):\n%s", iFront, iMiddle, iTable, iBack, md)
@@ -92,7 +92,7 @@ func TestConvertToMarkdown_hmlRealSample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConvertToMarkdown(샘플 hml) 오류: %v", err)
 	}
-	for _, want := range []string{"123", "456", "## section0#table1", "|table|"} {
+	for _, want := range []string{"123", "456", "|table|"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("샘플 결과에 %q 없음. 결과=%q", want, md)
 		}
