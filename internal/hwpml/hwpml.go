@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 
+	"narak/internal/docir"
 	"narak/internal/xlsx/model"
 )
 
@@ -41,6 +42,32 @@ type Block struct {
 // order. Sections under <BODY> are walked and each body-level <P> paragraph is
 // emitted as paragraph/table/note/header/footer/image blocks.
 func ParseBlocks(path string) ([]Block, error) {
+	blocks, _, err := ParseBlocksWarnings(path)
+	return blocks, err
+}
+
+// ParseBlocksWarnings is ParseBlocks that also names the text it left out.
+func ParseBlocksWarnings(path string) ([]Block, []string, error) {
+	blocks, err := readBlocks(path)
+	if err != nil {
+		return nil, []string{}, err
+	}
+	dropped := 0
+	for i := range blocks {
+		if blocks[i].Sheet != nil {
+			dropped += docir.ReadableSheet(blocks[i].Sheet)
+		}
+		text, n := docir.ReadableText(blocks[i].Paragraph)
+		blocks[i].Paragraph = text
+		dropped += n
+	}
+	if w := docir.UnreadableWarning("hwpml", dropped); w != "" {
+		return blocks, []string{w}, nil
+	}
+	return blocks, []string{}, nil
+}
+
+func readBlocks(path string) ([]Block, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf(`open HWPML %s: %w`, path, err)

@@ -57,6 +57,7 @@ func (d *Document) pageTexts(pages []Dict) []pageText {
 	for i, page := range pages {
 		texts[i] = d.pageRuns(page)
 	}
+	d.addHints(texts)
 	return texts
 }
 
