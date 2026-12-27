@@ -143,3 +143,44 @@ func TestPAE_PDF_ManyRules_Spec(t *testing.T) {
 		t.Errorf("text lost: %q", got)
 	}
 }
+
+// 수량만 있는 칸은 둘만 높이가 맞아도 쌓인 행의 자리를 알려 준다. 긴 이름은 두 줄일 수 있다.
+func TestPAE_PDF_StackedAmounts_Spec(t *testing.T) {
+	content := ruled([]int{100, 200, 300, 400}, []int{700, 670, 570}) +
+		show("No", 105, 680) + show("Name", 205, 680) + show("Count", 305, 680)
+	for i, name := range []string{"Union", "Women", "COMFREL"} {
+		content += show(fmt.Sprint(i+1), 105, 655-i*30) + show(name, 205, 655-i*30) + show(fmt.Sprintf("%d,266", i+1), 305, 655-i*30)
+	}
+	content += show("of Youth", 205, 643)
+	wantText(t, pageOf(drawn(content, nil)), "|No|Name|Count|\n|---|---|---|\n|1|Union of Youth|1,266|\n|2|Women|2,266|\n|3|COMFREL|3,266|\n")
+}
+
+// 한 줄 걸러 칠한 표에서 칠하지 않은 행도 칠한 행의 열로 나눈다.
+func TestPAE_PDF_StripedRows_Spec(t *testing.T) {
+	content := ""
+	for i, row := range [][3]string{{"PORT", "Foreign", "Domestic"}, {"MANILA", "2454", "6,125"}, {"CEBU", "1138", "79,500"}, {"SUBIC", "313", "136"}, {"DAVAO", "750", "17,807"}} {
+		y := 700 - i*15
+		if i%2 == 0 {
+			content += fmt.Sprintf("100 %d 80 15 re f 180 %d 50 15 re f 230 %d 60 15 re f\n", y, y, y)
+		}
+		content += show(row[0], 105, y+4) + show(row[1], 185, y+4) + show(row[2], 235, y+4)
+	}
+	wantText(t, pageOf(drawn(content, nil)), "|PORT|Foreign|Domestic|\n|---|---|---|\n|MANILA|2454|6,125|\n|CEBU|1138|79,500|\n|SUBIC|313|136|\n|DAVAO|750|17,807|\n")
+}
+
+func TestPAE_PDF_SplitColumns_Spec(t *testing.T) {
+	cases := []struct {
+		name       string
+		rows, want [][]string
+	}{
+		{"머리글만 옆 열에 있다", [][]string{{"", "이름", "값"}, {"1", "", "8"}, {"2", "", "6"}}, [][]string{{"이름", "값"}, {"1", "8"}, {"2", "6"}}},
+		{"머리글이 둘 다 있다", [][]string{{"예", "아니오", "값"}, {"O", "", "8"}, {"", "O", "6"}}, [][]string{{"예", "아니오", "값"}, {"O", "", "8"}, {"", "O", "6"}}},
+		{"거의 빈 열", [][]string{{"이름", "", "값"}, {"", "", "8"}, {"", "비고", "6"}, {"", "", "7"}}, [][]string{{"이름", "", "값"}, {"", "", "8"}, {"", "비고", "6"}, {"", "", "7"}}},
+		{"두 열뿐이다", [][]string{{"", "이름"}, {"1", ""}, {"2", ""}}, [][]string{{"", "이름"}, {"1", ""}, {"2", ""}}},
+	}
+	for _, tc := range cases {
+		if got := mergeSplitColumns(tc.rows); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

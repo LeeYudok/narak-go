@@ -1,6 +1,10 @@
 package hwp3
 
-import "fmt"
+import (
+	"fmt"
+
+	"narak/internal/docir"
+)
 
 // Fixed record sizes in the paragraph stream (HWP 3.0 §6).
 const (
@@ -19,6 +23,7 @@ const (
 	bookmarkSize    = 34
 	dateFormatSize  = 76
 	dateCodeSize    = 88
+	outlineNumSize  = 62
 )
 
 // maxDepth bounds paragraph-list nesting (tables in cells in text boxes…).
@@ -281,8 +286,11 @@ func (p *parser) control(ch uint16, runes *[]rune, controls *[]Control, depth in
 	case chKeepSpace, chFixedSpace:
 		*runes = append(*runes, ' ')
 		return 1, r.skip(2, "blank")
-	case chHyphen, chTitleMark:
-		return 2, r.skip(4, "hyphen or title mark")
+	case chHyphen:
+		*runes = append(*runes, '-')
+		return 2, r.skip(4, "hyphen")
+	case chTitleMark:
+		return 2, r.skip(4, "title mark")
 	case chTab:
 		*runes = append(*runes, '\t')
 		return 3, r.skip(6, "tab")
@@ -302,17 +310,63 @@ func (p *parser) control(ch uint16, runes *[]rune, controls *[]Control, depth in
 	case chIndexMark:
 		return 122, r.skip(244, "index mark")
 	case chOutlineNum:
-		return 31, r.skip(62, "outline number")
+		b, err := r.bytes(outlineNumSize, "outline number")
+		if err != nil {
+			return 0, err
+		}
+		*runes = append(*runes, []rune(outlineNumber(b))...)
+		return outlineNumSize / 2, nil
 	case 1:
 		return 3, r.skip(6, "control 1")
 	case chAutoNumber, 19, chPageNumPos, 21:
 		if ch == chPageNumPos {
 			*controls = append(*controls, Control{Kind: CtrlPageNumber})
 		}
-		return 3, r.skip(6, "number control")
+		b, err := r.bytes(6, "number control")
+		if err != nil {
+			return 0, err
+		}
+		// 3 picture, 4 table, 5 equation. Page and note numbers are not body text.
+		if kind := le16(b, 0); ch == chAutoNumber && kind >= 3 && kind <= 5 {
+			*runes = append(*runes, []rune(docir.FormatNumber("digit", int(le16(b, 2))))...)
+		}
+		return 3, nil
 	default:
 		return p.object(ch, controls, depth)
 	}
+}
+
+// outlineLevels is the number of outline levels of HWP 3.0.
+const outlineLevels = 7
+
+// outlineNumber reads the 개요 번호 block and returns the number it draws in
+// front of the paragraph, such as "가. ". The block keeps the number of every
+// level, then the number format and the characters around it for each level.
+func outlineNumber(b []byte) string {
+	level := int(b[3])
+	if le16(b, 0) != 1 || level >= outlineLevels {
+		return ""
+	}
+	format := "digit"
+	switch le16(b, 18+2*level) {
+	case 1:
+		format = "roman_capital"
+	case 5:
+		format = "hangul_syllable"
+	case 8:
+		format = "circled_digit"
+	}
+	side := 32 + 4*level
+	out := appendSide(nil, le16(b, side))
+	out = append(out, []rune(docir.FormatNumber(format, int(le16(b, 4+2*level))))...)
+	return string(append(appendSide(out, le16(b, side+2)), ' '))
+}
+
+func appendSide(out []rune, ch uint16) []rune {
+	if ch < 32 {
+		return out
+	}
+	return appendHChar(out, ch)
 }
 
 // object reads an object control: an 8-byte header (code, data length,
