@@ -247,13 +247,14 @@ func (w *pageWriter) lines(lines []textLine) {
 		rows[i] = splitCells(ln)
 	}
 	marked := w.hints.markedHeadings(lines, rows, w.style)
+	chart := chartRows(rows)
 	plain := 0 // 이 줄까지는 제목이 아닌 것으로 이미 정했다.
 	loose := 0 // 이 줄까지는 표가 아닌 것으로 이미 정했다.
 	for i := 0; i < len(lines); {
 		level, n := marked[i].level, marked[i].lines
-		if level == 0 && i >= loose {
-			end := i + 1 // 문서가 밝힌 제목은 표에 넣지 않는다.
-			for end < len(lines) && marked[end].level == 0 {
+		if level == 0 && i >= loose && !chart[i] {
+			end := i + 1 // 문서가 밝힌 제목과 그래프의 글은 표에 넣지 않는다.
+			for end < len(lines) && marked[end].level == 0 && !chart[end] {
 				end++
 			}
 			size, ok := writeAlignedTable(&w.sb, rows[i:end])
