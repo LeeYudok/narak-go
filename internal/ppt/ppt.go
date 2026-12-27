@@ -118,6 +118,7 @@ func getUserEditAtomsData(currentUser []byte, pptDoc io.ReaderAt) ([]int64, reco
 		offsetLastEditInitialPosition  = 16
 		offsetLastEditPosition         = 8
 		persistDirectoryOffsetPosition = 12
+		minUserEditAtomSize            = userPersistIDRefOffset + 4
 	)
 	var b [4]byte
 	if len(currentUser) < offsetLastEditInitialPosition+4 {
@@ -128,7 +129,10 @@ func getUserEditAtomsData(currentUser []byte, pptDoc io.ReaderAt) ([]int64, reco
 
 	var persistOffsets []int64
 	var live record
-	for {
+	// 손상된 파일은 이전 편집 위치가 서로를 가리킬 수 있다. 읽은 위치로 돌아오면 멈춘다.
+	visited := make(map[uint32]bool)
+	for !visited[offsetLastEdit] {
+		visited[offsetLastEdit] = true
 		rec, err := readRecord(pptDoc, int64(offsetLastEdit), recordTypeUserEditAtom)
 		if err != nil {
 			if errors.Is(err, errMismatchRecordType) {
@@ -136,12 +140,18 @@ func getUserEditAtomsData(currentUser []byte, pptDoc io.ReaderAt) ([]int64, reco
 			}
 			return nil, record{}, err
 		}
+		if len(rec.data) < minUserEditAtomSize {
+			return nil, record{}, errors.New("ppt UserEditAtom 레코드가 너무 짧음")
+		}
 		persistOffsets = append(persistOffsets, int64(rec.longAt(persistDirectoryOffsetPosition)))
 		offsetLastEdit = rec.longAt(offsetLastEditPosition)
 		live = rec
 		if offsetLastEdit == 0 {
 			break
 		}
+	}
+	if len(persistOffsets) == 0 {
+		return nil, record{}, errors.New("ppt UserEditAtom 을 찾을 수 없음")
 	}
 	return persistOffsets, live, nil
 }
