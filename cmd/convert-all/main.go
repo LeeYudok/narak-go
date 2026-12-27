@@ -183,12 +183,12 @@ func processFile(full, rel, outDir string, depth int, addFrontmatter, extractIma
 	}
 	mdName := outName(full, ".md")
 	errName := outName(full, ".er")
-	if _, err := markdown.ConvertFileWithOutput(full, outDir, func(mdPath string) (string, error) {
-		if extractImages {
-			if err := appendImagesAndOCR(mdPath, full, filepath.Dir(mdPath), ocrCfg); err != nil {
-				return "", err
-			}
+	if _, err := markdown.ConvertFileWithOutput(full, outDir, func(mdPath string) error {
+		if !extractImages {
+			return nil
 		}
+		return appendImagesAndOCR(mdPath, full, filepath.Dir(mdPath), ocrCfg)
+	}, func(mdPath string) (string, error) {
 		if addFrontmatter {
 			if err := prependFrontmatter(mdPath, full, rel); err != nil {
 				return "", err

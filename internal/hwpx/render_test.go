@@ -2,6 +2,7 @@ package hwpx
 
 import (
 	"archive/zip"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,5 +147,43 @@ func TestParseBlocks_MultiRunParagraph(t *testing.T) {
 	}
 	if got := strings.TrimSpace(blocks[0].Paragraph); got != "Git 허브" {
 		t.Errorf("문단 = %q, want %q", got, "Git 허브")
+	}
+}
+
+// 구역은 있지만 글이 없는 문서는 오류가 아니고, 구역이 없는 파일은 오류다.
+func TestParseBlocksWithoutText(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name    string
+		entry   string
+		body    string
+		wantErr bool
+	}{
+		{"section without text", "Contents/section0.xml", `<sec><p><run/></p></sec>`, false},
+		{"no section", "Contents/header.xml", `<head/>`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.entry[len("Contents/"):]+".hwpx")
+			f, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zw := zip.NewWriter(f)
+			w, err := zw.Create(tc.entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write([]byte(tc.body)); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(zw.Close(), f.Close()); err != nil {
+				t.Fatal(err)
+			}
+			blocks, err := ParseBlocks(path)
+			if (err != nil) != tc.wantErr || len(blocks) != 0 {
+				t.Errorf("ParseBlocks = %d blocks, %v, want no blocks, error %v", len(blocks), err, tc.wantErr)
+			}
+		})
 	}
 }

@@ -26,7 +26,8 @@ type Block struct {
 // ParseBlocks returns the body blocks (paragraphs and tables) of an .hwpx
 // document, in document order. Each Contents/sectionN.xml is walked and a
 // <tbl> is emitted as a table block while a body-level <p> is emitted as a
-// paragraph block with its concatenated <t> text.
+// paragraph block with its concatenated <t> text. A document whose sections
+// hold no text or table has no blocks; a file without any section is an error.
 func ParseBlocks(path string) ([]Block, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
@@ -38,18 +39,20 @@ func ParseBlocks(path string) ([]Block, error) {
 	}
 
 	var blocks []Block
+	sections := 0
 	for _, zf := range zr.File {
 		if !isSectionEntry(zf.Name) {
 			continue
 		}
+		sections++
 		secBlocks, err := parseSectionBlocks(zf)
 		if err != nil {
 			return nil, fmt.Errorf(`section %s: %w`, zf.Name, err)
 		}
 		blocks = append(blocks, secBlocks...)
 	}
-	if len(blocks) == 0 {
-		return nil, fmt.Errorf(`no content found in %s`, path)
+	if sections == 0 {
+		return nil, fmt.Errorf(`no section found in %s`, path)
 	}
 	return blocks, nil
 }
