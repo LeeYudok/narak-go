@@ -1518,6 +1518,17 @@ func codeFenceOpen(line string) (string, string, bool) {
 	return "", "", false
 }
 
+// CodeFenceEnd reports whether lines[start] opens a fenced code block, and
+// returns the index of the first line after the block.
+func CodeFenceEnd(lines []string, start int) (int, bool) {
+	fence, _, ok := codeFenceOpen(strings.TrimSpace(lines[start]))
+	if !ok {
+		return start, false
+	}
+	_, end := readCodeFence(lines, start+1, fence)
+	return end, true
+}
+
 // readCodeFence collects lines from start up to the closing fence, keeping
 // their indentation. It returns the code and the index after the fence.
 // An unclosed fence runs to the end of the document.
