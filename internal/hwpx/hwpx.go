@@ -79,7 +79,7 @@ func parseSection(zf *zip.File) ([]model.Sheet, error) {
 			continue
 		}
 		idx++
-		sh, err := parseTable(dec, sectionLabel(zf.Name), idx)
+		sh, _, err := parseTable(dec, sectionLabel(zf.Name), idx)
 		if err != nil {
 			return nil, fmt.Errorf(`table %d: %w`, idx, err)
 		}
@@ -97,14 +97,60 @@ func sectionLabel(name string) string {
 	return strings.TrimSuffix(base, `.xml`)
 }
 
-// parseTable reads a complete <tbl> subtree and returns it as a Sheet.
-// The decoder is positioned just after the <tbl> start token.
-func parseTable(dec *xml.Decoder, sec string, idx int) (model.Sheet, error) {
-	cells, err := parseTableCells(dec, decodeRefs{})
+// parseTable reads a complete <tbl> subtree and returns it as a Sheet with
+// its caption. The decoder is positioned just after the <tbl> start token.
+func parseTable(dec *xml.Decoder, sec string, idx int) (model.Sheet, caption, error) {
+	pt, err := parseTableData(dec, decodeRefs{})
 	if err != nil {
-		return model.Sheet{}, err
+		return model.Sheet{}, caption{}, err
 	}
-	return toSheet(fmt.Sprintf(`%s#table%d`, sec, idx), cells), nil
+	return toSheet(fmt.Sprintf(`%s#table%d`, sec, idx), pt.cells), pt.caption, nil
+}
+
+// caption is the caption text of a table or picture. before reports whether it
+// reads ahead of the object (side TOP or LEFT).
+type caption struct {
+	text   string
+	before bool
+}
+
+// parseCaption reads a complete <caption> subtree, one line per paragraph.
+// The decoder is positioned just after start.
+func parseCaption(dec *xml.Decoder, start xml.StartElement) (caption, error) {
+	side := xmlAttr(start, "side")
+	c := caption{before: side == "TOP" || side == "LEFT"}
+	var lines []string
+	var line strings.Builder
+	inT := false
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return c, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if elemName(t.Name, "t") == "t" {
+				inT = true
+			}
+		case xml.CharData:
+			if inT {
+				line.Write(t)
+			}
+		case xml.EndElement:
+			switch elemName(t.Name, "t", "p", "caption") {
+			case "t":
+				inT = false
+			case "p":
+				if s := strings.TrimSpace(line.String()); s != "" {
+					lines = append(lines, s)
+				}
+				line.Reset()
+			case "caption":
+				c.text = strings.Join(lines, "\n")
+				return c, nil
+			}
+		}
+	}
 }
 
 type parsedTable struct {
@@ -112,6 +158,7 @@ type parsedTable struct {
 	outMargin  *docir.BoxMargin
 	inMargin   *docir.BoxMargin
 	pageHiding *docir.PageHiding
+	caption    caption
 }
 
 var (
@@ -133,13 +180,6 @@ func parseBoxMargin(se xml.StartElement, def docir.BoxMargin) *docir.BoxMargin {
 	return &m
 }
 
-// parseTableCells reads a complete <tbl> subtree and returns its <tc> cells
-// in document order.
-func parseTableCells(dec *xml.Decoder, refs decodeRefs) ([]cell, error) {
-	pt, err := parseTableData(dec, refs)
-	return pt.cells, err
-}
-
 // parseTableData reads a complete <tbl> subtree and returns its cells along
 // with any non-default outMargin and inMargin. The decoder is positioned just
 // after the <tbl> start token and returns as soon as </tbl> is seen.
@@ -152,7 +192,13 @@ func parseTableData(dec *xml.Decoder, refs decodeRefs) (parsedTable, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			switch elemName(t.Name, "tc", "outMargin", "inMargin") {
+			switch elemName(t.Name, "tc", "outMargin", "inMargin", "caption") {
+			case "caption":
+				c, err := parseCaption(dec, t)
+				if err != nil {
+					return parsedTable{}, err
+				}
+				pt.caption = c
 			case "tc":
 				c, err := parseCell(dec, xmlAttr(t, "borderFillIDRef"), refs)
 				if err != nil {
@@ -304,10 +350,16 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 				if nested.pageHiding != nil {
 					c.pageHiding = mergePageHiding(c.pageHiding, nested.pageHiding)
 				}
+				if nested.caption.before && nested.caption.text != "" {
+					textParts = append(textParts, nested.caption.text)
+				}
 				for _, nc := range nested.cells {
 					if nc.text != "" {
 						textParts = append(textParts, nc.text)
 					}
+				}
+				if !nested.caption.before && nested.caption.text != "" {
+					textParts = append(textParts, nested.caption.text)
 				}
 				tbl := cellsToTable(nested, t)
 				tbl.ParaStyle = refs.paraStyleOf(paraPrRef)
@@ -329,7 +381,11 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 					pt.clearText()
 				}
 				pObj = true
-				if img := parsePic(dec, refs.binMap); img != nil {
+				img, picCaption := parsePic(dec, refs.binMap)
+				if picCaption != "" {
+					textParts = append(textParts, picCaption)
+				}
+				if img != nil {
 					pHasObj = true
 					img.ParaStyle = refs.paraStyleOf(paraPrRef)
 					img.CharStyle = refs.charStyleOf(pt.charPr, styleRef)
@@ -454,7 +510,8 @@ func sheetFromGrid(name string, grid [][]string, merges []model.MergeRange) mode
 			}
 			row = append(row, model.Cell{Col: col, Text: tv})
 		}
-		if len(row) > 0 {
+		// 병합 범위는 원래 행 번호를 쓴다. 빈 행을 빼면 병합이 다른 행의 글을 덮는다.
+		if len(row) > 0 || len(merges) > 0 {
 			sh.Rows = append(sh.Rows, row)
 		}
 	}
