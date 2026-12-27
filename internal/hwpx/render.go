@@ -32,6 +32,32 @@ type Block struct {
 // comments are left out, as in the HWP 5.0 output. A document whose sections
 // hold no text or table has no blocks; a file without any section is an error.
 func ParseBlocks(path string) ([]Block, error) {
+	blocks, _, err := ParseBlocksWarnings(path)
+	return blocks, err
+}
+
+// ParseBlocksWarnings is ParseBlocks that also names the text it left out.
+func ParseBlocksWarnings(path string) ([]Block, []string, error) {
+	blocks, err := readBlocks(path)
+	if err != nil {
+		return nil, []string{}, err
+	}
+	dropped := 0
+	for i := range blocks {
+		if blocks[i].Sheet != nil {
+			dropped += docir.ReadableSheet(blocks[i].Sheet)
+		}
+		text, n := docir.ReadableText(blocks[i].Paragraph)
+		blocks[i].Paragraph = text
+		dropped += n
+	}
+	if w := docir.UnreadableWarning("hwpx", dropped); w != "" {
+		return blocks, []string{w}, nil
+	}
+	return blocks, []string{}, nil
+}
+
+func readBlocks(path string) ([]Block, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
 		return nil, fmt.Errorf(`open zip %s: %w`, path, err)
@@ -216,7 +242,7 @@ func (b *bodyReader) paragraph(start xml.StartElement) ([]Block, error) {
 			}
 		case xml.CharData:
 			if inText {
-				text.WriteString(docir.ReadableSymbols(string(t)))
+				text.Write(t)
 			}
 		case xml.EndElement:
 			switch elemName(t.Name, "t", "p") {

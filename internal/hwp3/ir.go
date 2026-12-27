@@ -72,7 +72,7 @@ func appendBlocks(out []docir.Block, paras []Paragraph, sec *docir.Section) []do
 			switch c.Kind {
 			case CtrlTable:
 				out = append(out, docir.Block{Table: tableToIR(c.Table)})
-			case CtrlTextBox, CtrlNote:
+			case CtrlTextBox, CtrlNote, CtrlPicture:
 				out = appendBlocks(out, c.Paragraphs, sec)
 			case CtrlHeader:
 				if sec.Header == "" {
@@ -142,7 +142,7 @@ func textLines(paras []Paragraph) []string {
 				for _, cell := range c.Table.Cells {
 					lines = append(lines, textLines(cell.Paragraphs)...)
 				}
-			case CtrlTextBox, CtrlNote:
+			case CtrlTextBox, CtrlNote, CtrlPicture:
 				lines = append(lines, textLines(c.Paragraphs)...)
 			}
 			if !c.CaptionTop {
@@ -153,23 +153,35 @@ func textLines(paras []Paragraph) []string {
 	return lines
 }
 
-// cleanText flattens tabs, newlines and no-break spaces to spaces, drops
-// private-use layout glyphs (Hancom fill characters) that draw no known symbol,
-// and trims the result.
+// cleanText turns private-use characters into the text they draw, drops the
+// ones that draw no known text, flattens tabs, newlines and no-break spaces to
+// spaces, and trims the result.
 func cleanText(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		switch {
-		case r == '\t', r == '\n', r == '\r', r == 0xA0:
-			b.WriteByte(' ')
-		case (r >= 0xE000 && r <= 0xF8FF) || (r >= 0xF0000 && r <= 0x10FFFD):
-			if known, ok := docir.SymbolRune(r); ok {
-				b.WriteRune(known)
+	s, _ = docir.ReadableText(s)
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\r' || r == 0xA0 {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
+// unreadable counts the private-use characters cleanText leaves out of paras
+// and of everything anchored in them that Document keeps.
+func unreadable(paras []Paragraph) int {
+	total := 0
+	for _, p := range paras {
+		_, n := docir.ReadableText(p.Text)
+		total += n
+		for _, c := range p.Controls {
+			if c.Kind == CtrlComment {
+				continue
 			}
-		default:
-			b.WriteRune(r)
+			total += unreadable(c.Paragraphs) + unreadable(c.Caption)
+			for _, cell := range c.Table.Cells {
+				total += unreadable(cell.Paragraphs)
+			}
 		}
 	}
-	return strings.TrimSpace(b.String())
+	return total
 }

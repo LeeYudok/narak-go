@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 // Signature opens every HWP 3.0 file.
@@ -233,6 +235,9 @@ type File struct {
 	Info       DocInfo
 	Summary    Summary
 	Paragraphs []Paragraph
+	// Warnings names the text Parse or Document leaves out, one English line
+	// per kind.
+	Warnings []string
 }
 
 // Parse reads an HWP 3.0 document.
@@ -255,11 +260,11 @@ func Parse(b []byte) (File, error) {
 			return File{}, err
 		}
 	}
-	paras, err := parseBody(body)
+	paras, warnings, err := parseBody(body)
 	if err != nil {
 		return File{}, err
 	}
-	return File{Info: info, Summary: summary, Paragraphs: paras}, nil
+	return File{Info: info, Summary: summary, Paragraphs: paras, Warnings: warnings}, nil
 }
 
 // inflate decompresses the raw-DEFLATE body, refusing output above
@@ -278,26 +283,37 @@ func inflate(b []byte) ([]byte, error) {
 }
 
 // parseBody reads the font name lists and styles, which are skipped, and the
-// top-level paragraph list. What follows it (추가 정보 블록: embedded
+// top-level paragraph list. The second result names what was left out. What follows it (추가 정보 블록: embedded
 // pictures and other extras) is not needed for text and is ignored.
-func parseBody(b []byte) ([]Paragraph, error) {
+func parseBody(b []byte) ([]Paragraph, []string, error) {
 	r := &reader{b: b}
 	for i := 0; i < langCount; i++ {
 		n, err := r.u16("font name count")
 		if err != nil {
-			return nil, err
+			return nil, []string{}, err
 		}
 		if err := r.skip(int(n)*fontNameSize, "font names"); err != nil {
-			return nil, err
+			return nil, []string{}, err
 		}
 	}
 	n, err := r.u16("style count")
 	if err != nil {
-		return nil, err
+		return nil, []string{}, err
 	}
 	if err := r.skip(int(n)*styleSize, "styles"); err != nil {
-		return nil, err
+		return nil, []string{}, err
 	}
 	p := parser{r: r}
-	return p.paragraphList(0)
+	paras, err := p.paragraphList(0)
+	if err != nil {
+		return nil, []string{}, err
+	}
+	warnings := []string{}
+	if w := docir.UnreadableWarning("hwp3", p.unmapped+unreadable(paras)); w != "" {
+		warnings = append(warnings, w)
+	}
+	if p.badDrawings > 0 {
+		warnings = append(warnings, fmt.Sprintf("hwp3: could not read all text of %d drawings", p.badDrawings))
+	}
+	return paras, warnings, nil
 }
