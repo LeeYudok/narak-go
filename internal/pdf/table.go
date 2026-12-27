@@ -240,8 +240,11 @@ func splitLine(ln textLine) []cell {
 	return append(cells, first)
 }
 
-// TextRun 에는 글꼴별 폭이 없으므로 한중일 문자는 1em, 나머지는 0.5em으로 추정한다.
+// textRunEnd 는 런의 오른쪽 끝이다. 폭을 모르는 런은 한중일 문자는 1em, 나머지는 0.5em으로 추정한다.
 func textRunEnd(run TextRun) float64 {
+	if run.End > run.X {
+		return run.End
+	}
 	width := 0.0
 	for _, r := range run.Text {
 		switch {

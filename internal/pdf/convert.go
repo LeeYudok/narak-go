@@ -44,6 +44,14 @@ func ConvertFileReport(path, outDir string) (Report, error) {
 	return rep, err
 }
 
+// warning 은 쪽의 글자를 스무 자에 하나 넘게 풀지 못했을 때 알릴 말이다.
+func (t pageText) warning(page int) string {
+	if t.unknown*20 <= t.glyphs {
+		return ""
+	}
+	return fmt.Sprintf("pdf: page %d: %d of %d characters could not be decoded", page, t.unknown, t.glyphs)
+}
+
 // writeMarkdown 은 doc 의 페이지를 순서대로 f 에 쓴다. 페이지 내 이미지는
 // out 옆에 PNG/JPG 로 저장하고, 건너뛴 이미지는 rep 에 경고로 남긴다.
 func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) error {
@@ -62,13 +70,13 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 	pageMDs := make([]string, len(pages))
 	hasRuns := make([]bool, len(pages))
 	for i, page := range pages {
-		runs, err := doc.pageRuns(page)
-		if err != nil {
-			return err
-		}
-		if len(runs) > 0 {
+		text := doc.pageRuns(page)
+		if len(text.runs) > 0 {
 			hasRuns[i] = true
-			pageMDs[i] = pageMarkdown(runs)
+			pageMDs[i] = pageMarkdown(text.runs)
+		}
+		if w := text.warning(i + 1); w != "" {
+			rep.Warnings = append(rep.Warnings, w)
 		}
 	}
 	pageMDs, removed := stripRunningHeadersFooters(pageMDs)
@@ -144,10 +152,7 @@ func ConvertToMarkdown(path string) (string, error) {
 		sb.WriteString(toc)
 	}
 	for i, page := range pages {
-		runs, err := doc.pageRuns(page)
-		if err != nil {
-			return "", err
-		}
+		runs := doc.pageRuns(page).runs
 		if i > 0 {
 			sb.WriteString("\n")
 		}
