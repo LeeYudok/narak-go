@@ -17,13 +17,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"narak"
 )
 
 const (
 	defaultProduct     = "nk"
 	defaultDescription = "pure-Go document converter, classifier, and detector"
-	defaultVersion     = "0.2.0.0"
 )
+
+// defaultVersion 은 CHANGELOG.md 의 버전에 VERSIONINFO 가 요구하는 넷째 자리를 붙인 값이다.
+var defaultVersion = narak.Version() + ".0"
 
 type config struct {
 	output      string
