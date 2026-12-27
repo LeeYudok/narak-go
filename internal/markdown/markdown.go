@@ -56,7 +56,7 @@ type Report struct {
 // Report is still filled as far as the conversion got (the detected format,
 // at least, once the file could be read).
 func ConvertFileReport(path, outDir string) (Report, error) {
-	return ConvertFileWithOutput(path, outDir, func(mdPath string) (string, error) {
+	return ConvertFileWithOutput(path, outDir, nil, func(mdPath string) (string, error) {
 		return mdPath, nil
 	})
 }

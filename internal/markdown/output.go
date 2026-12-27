@@ -13,9 +13,12 @@ import (
 )
 
 // ConvertFileWithOutput stages a conversion and its post-processing before
-// publishing the primary file. prepare receives the staged Markdown path and
-// returns the path of the primary output in the same staging directory.
-func ConvertFileWithOutput(path, outDir string, prepare func(string) (string, error)) (Report, error) {
+// publishing the primary file. attach, which may be nil, adds document content
+// the converter leaves out (such as extracted images) to the staged Markdown;
+// it runs before the blank check, so a document that has only pictures is not
+// blank. prepare receives the staged Markdown path and returns the path of the
+// primary output in the same staging directory.
+func ConvertFileWithOutput(path, outDir string, attach func(string) error, prepare func(string) (string, error)) (Report, error) {
 	r, err := Probe(path)
 	rep := Report{Format: r.Format, ExtMismatch: r.ExtMismatch}
 	if r.ExtMismatch {
@@ -36,6 +39,11 @@ func ConvertFileWithOutput(path, outDir string, prepare func(string) (string, er
 		return rep, err
 	}
 	mdPath := docir.MarkdownOutPath(path, stage)
+	if attach != nil {
+		if err := attach(mdPath); err != nil {
+			return rep, err
+		}
+	}
 	if err := checkOutput(mdPath); err != nil {
 		return rep, err
 	}
