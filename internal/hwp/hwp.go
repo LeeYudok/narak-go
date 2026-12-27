@@ -201,6 +201,7 @@ func Open(ra io.ReaderAt) (*Document, error) {
 // Sheet so merged cells and multiple tables per section stay separable.
 func (d *Document) ToSheets() ([]model.Sheet, error) {
 	var sheets []model.Sheet
+	marks := paragraphMarks(d)
 	for si, section := range d.Sections {
 		paras, err := Paragraphs(section)
 		if err != nil {
@@ -209,7 +210,7 @@ func (d *Document) ToSheets() ([]model.Sheet, error) {
 		tables := Tables(paras)
 		for ti, t := range tables {
 			name := fmt.Sprintf("section%d#table%d", si, ti+1)
-			grid, merges := tableToGrid(t)
+			grid, merges := tableToGrid(t, marks)
 			sheets = append(sheets, sheetFromGrid(name, grid, merges))
 		}
 	}
@@ -223,7 +224,7 @@ func (d *Document) ToSheets() ([]model.Sheet, error) {
 // their text only at the top-left origin; the spanning region stays empty.
 // Cells whose rowSpan or colSpan is greater than one additionally produce a
 // MergeRange so the shared renderer can span them instead of leaving pipes.
-func tableToGrid(t *Table) ([][]string, []model.MergeRange) {
+func tableToGrid(t *Table, marks paraMarks) ([][]string, []model.MergeRange) {
 	rows, cols := int(t.Rows), int(t.Cols)
 	if rows < 1 {
 		rows = 1
@@ -239,7 +240,7 @@ func tableToGrid(t *Table) ([][]string, []model.MergeRange) {
 	for _, c := range t.Cells {
 		r, col := int(c.Row), int(c.Col)
 		if r >= 0 && r < rows && col >= 0 && col < cols && grid[r][col] == `` {
-			grid[r][col] = cellText(c)
+			grid[r][col] = marks.cellText(c)
 		}
 		if c.RowSpan > 1 || c.ColSpan > 1 {
 			r1, c1 := r+int(c.RowSpan)-1, col+int(c.ColSpan)-1
@@ -257,12 +258,20 @@ func tableToGrid(t *Table) ([][]string, []model.MergeRange) {
 	return grid, merges
 }
 
-// cellText concatenates the non-empty paragraph texts of a cell.
-func cellText(c *Cell) string {
+// cellText concatenates the non-empty paragraph texts of a cell as they read
+// on the page.
+func (m paraMarks) cellText(c *Cell) string {
 	var parts []string
 	for _, p := range c.Paragraphs {
-		if t := strings.TrimSpace(p.Text); t != `` {
-			parts = append(parts, t)
+		mark := m[p.Record]
+		for _, line := range strings.Split(inlineText(p), "\n") {
+			if line = docText(line); line == "" {
+				continue
+			}
+			if mark != "" {
+				line, mark = mark+" "+line, ""
+			}
+			parts = append(parts, line)
 		}
 	}
 	return strings.Join(parts, "\n")

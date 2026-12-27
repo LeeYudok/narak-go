@@ -154,8 +154,8 @@ func textLines(paras []Paragraph) []string {
 }
 
 // cleanText flattens tabs, newlines and no-break spaces to spaces, drops
-// private-use layout glyphs (Hancom 괘선 and fill characters), and trims the
-// result.
+// private-use layout glyphs (Hancom fill characters) that draw no known symbol,
+// and trims the result.
 func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -164,6 +164,9 @@ func cleanText(s string) string {
 		case r == '\t', r == '\n', r == '\r', r == 0xA0:
 			b.WriteByte(' ')
 		case (r >= 0xE000 && r <= 0xF8FF) || (r >= 0xF0000 && r <= 0x10FFFD):
+			if known, ok := docir.SymbolRune(r); ok {
+				b.WriteRune(known)
+			}
 		default:
 			b.WriteRune(r)
 		}

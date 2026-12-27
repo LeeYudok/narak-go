@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"narak/internal/docir"
-	"narak/internal/eqedit"
-	"narak/internal/xlsx/model"
 )
 
 // Render writes the document body in reading order as Markdown: non-empty
@@ -18,9 +16,10 @@ import (
 // omitted. Private-use glyphs HWP uses purely for layout (paragraph fills,
 // merged-cell or field placeholders) are dropped, and paragraphs that decode
 // to only those glyphs are skipped, so alignment-only paragraphs never leak
-// garbage into output.
+// garbage into output. Numbers and bullets that Hancom draws in front of a
+// paragraph are written out, since the stored text does not contain them.
 func Render(w io.Writer, doc *Document) error {
-	r := &mdRenderer{w: w}
+	r := &mdRenderer{w: w, marks: paragraphMarks(doc)}
 	for si, section := range doc.Sections {
 		paras, err := Paragraphs(section)
 		if err != nil {
@@ -38,12 +37,13 @@ func Render(w io.Writer, doc *Document) error {
 
 type mdRenderer struct {
 	w         io.Writer
+	marks     paraMarks
 	footnotes []Note
 	endnotes  []Note
 }
 
 func (r *mdRenderer) renderParagraph(p *Paragraph) {
-	if txt := docText(p.Text); txt != "" {
+	if txt := r.marks.text(p); txt != "" {
 		fmt.Fprintf(r.w, "%s\n\n", txt)
 	}
 	r.renderNestedOnly(p)
@@ -59,12 +59,12 @@ func (r *mdRenderer) renderNestedOnly(p *Paragraph) {
 func (r *mdRenderer) renderTable(t *Table) {
 	before := t.Caption.Before()
 	if before {
-		writeCaption(r.w, t.Caption)
+		r.writeCaption(t.Caption)
 	}
-	grid, merges := tableToGrid(t)
-	writeTable(r.w, grid, merges)
+	grid, merges := tableToGrid(t, r.marks)
+	docir.WriteTable(r.w, grid, merges)
 	if !before {
-		writeCaption(r.w, t.Caption)
+		r.writeCaption(t.Caption)
 	}
 	for _, c := range t.Cells {
 		for _, cp := range c.Paragraphs {
@@ -98,12 +98,6 @@ func (r *mdRenderer) renderAnchoredControls(p *Paragraph) {
 					r.footnotes = append(r.footnotes, note)
 				}
 			}
-		case "eqed":
-			if script, ok := DecodeEqEdit(c); ok {
-				if md := eqedit.ToInlineMarkdown(script); md != "" {
-					fmt.Fprintf(r.w, "\n%s\n", md)
-				}
-			}
 		}
 	}
 }
@@ -120,7 +114,7 @@ func (r *mdRenderer) flushNotes(notes []Note, isEndNote bool) {
 		}
 		hasContent := false
 		for _, np := range n.Paras {
-			if docText(np.Text) != "" || len(np.Tables) > 0 {
+			if r.marks.text(np) != "" || len(np.Tables) > 0 {
 				hasContent = true
 				break
 			}
@@ -130,7 +124,7 @@ func (r *mdRenderer) flushNotes(notes []Note, isEndNote bool) {
 		}
 		labeled := false
 		for _, np := range n.Paras {
-			if txt := docText(np.Text); txt != "" {
+			if txt := r.marks.text(np); txt != "" {
 				if !labeled {
 					fmt.Fprintf(r.w, "%s: %s\n\n", label, txt)
 					labeled = true
@@ -147,17 +141,17 @@ func (r *mdRenderer) flushNotes(notes []Note, isEndNote bool) {
 	}
 }
 
-func writeCaption(w io.Writer, c Caption) {
+func (r *mdRenderer) writeCaption(c Caption) {
 	for _, p := range c.Paragraphs {
-		if txt := docText(p.Text); txt != "" {
-			fmt.Fprintf(w, "%s\n\n", txt)
+		if txt := r.marks.text(p); txt != "" {
+			fmt.Fprintf(r.w, "%s\n\n", txt)
 		}
 	}
 }
 
 // docText normalises a paragraph's decoded text for Markdown: line, tab and
-// non-breaking breaks become spaces and private-use formatting glyphs are
-// removed. It returns "" when the paragraph carried no visible text.
+// non-breaking breaks become spaces, symbol-font characters become the Unicode
+// character they look like, and other private-use formatting glyphs are removed. It returns "" when the paragraph carried no visible text.
 func docText(s string) string {
 	return strings.TrimSpace(flattenText(s))
 }
@@ -172,7 +166,9 @@ func flattenText(s string) string {
 		case r == '\n', r == '\t', r == 0xA0:
 			b.WriteByte(' ')
 		case isHWPFormat(r):
-			// formatting glyph; drop
+			if s, ok := docir.SymbolRune(r); ok {
+				b.WriteRune(s)
+			}
 		default:
 			b.WriteRune(r)
 		}
@@ -190,81 +186,4 @@ func isHWPFormat(r rune) bool {
 	}
 	// Supplementary private-use planes A and B.
 	return r >= 0xF0000 && r <= 0x10FFFD
-}
-
-func writeTable(w io.Writer, grid [][]string, merges []model.MergeRange) {
-	cols := 0
-	for _, row := range grid {
-		if len(row) > cols {
-			cols = len(row)
-		}
-	}
-	if cols == 0 {
-		cols = 1
-	}
-	if len(grid) == 0 {
-		fmt.Fprintf(w, "|%s|\n", mdCells(make([]string, cols)))
-		fmt.Fprintf(w, "|%s\n", separator(cols))
-		fmt.Fprintln(w)
-		return
-	}
-	if docir.HasMergedCells(len(grid), cols, merges) {
-		docir.WriteHTMLTable(w, grid, merges)
-		fmt.Fprint(w, "\n\n")
-		return
-	}
-	// The first grid row is the table header.
-	fmt.Fprintf(w, "|%s|\n", mdCells(rowCells(grid[0], cols)))
-	fmt.Fprintf(w, "|%s\n", separator(cols))
-	// Track continuation rows of populated cells that span multiple rows.
-	spanChanges := make([]int, len(grid)+1)
-	for _, merge := range merges {
-		if merge.R1 > merge.R0 && docText(grid[merge.R0][merge.C0]) != "" {
-			spanChanges[merge.R0+1]++
-			spanChanges[merge.R1+1]--
-		}
-	}
-	activeSpans := 0
-	for row := 1; row < len(grid); row++ {
-		activeSpans += spanChanges[row]
-		if activeSpans > 0 && emptyRow(grid[row]) {
-			continue
-		}
-		fmt.Fprintf(w, "|%s|\n", mdCells(rowCells(grid[row], cols)))
-	}
-	fmt.Fprintln(w)
-}
-
-func rowCells(row []string, cols int) []string {
-	out := make([]string, cols)
-	for i := 0; i < cols && i < len(row); i++ {
-		out[i] = row[i]
-	}
-	return out
-}
-
-func separator(cols int) string { return strings.Repeat("---|", cols) }
-
-func emptyRow(row []string) bool {
-	for _, cell := range row {
-		if strings.TrimSpace(cell) != "" {
-			return false
-		}
-	}
-	return true
-}
-
-func mdCells(cells []string) string {
-	out := make([]string, len(cells))
-	for i, c := range cells {
-		out[i] = mdCell(c)
-	}
-	return strings.Join(out, "|")
-}
-
-func mdCell(s string) string {
-	s = strings.ReplaceAll(s, "|", `\|`)
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.ReplaceAll(s, "\r", " ")
-	return strings.TrimSpace(s)
 }

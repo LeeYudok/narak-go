@@ -39,7 +39,7 @@ func TestTableToGridMergeRanges(t *testing.T) {
 			// No cell at (1,1) nor (1,2): both lie inside the spans above.
 		},
 	}
-	grid, merges := tableToGrid(tab)
+	grid, merges := tableToGrid(tab, paraMarks{})
 
 	if len(grid) != 2 || len(grid[0]) != 3 {
 		t.Fatalf("grid = %dx%d, want 2x3", len(grid), len(grid[0]))
@@ -97,7 +97,7 @@ func TestSheetFromGridCarriesMerges(t *testing.T) {
 			mergedCell(1, 0, 1, 1, "영업"),
 		},
 	}
-	grid, merges := tableToGrid(tab)
+	grid, merges := tableToGrid(tab, paraMarks{})
 	sh := sheetFromGrid("t1", grid, merges)
 
 	if len(sh.Merges) != 2 {
@@ -123,7 +123,7 @@ func TestPAE_HWP_BlankRowKeepsMergePosition_Spec(t *testing.T) {
 		mergedCell(0, 0, 1, 1, "구분"),
 		mergedCell(1, 0, 1, 2),
 		mergedCell(2, 0, 1, 2, "합계"),
-	}})
+	}}, paraMarks{})
 	sh := sheetFromGrid("t1", grid, merges)
 	if len(sh.Rows) != 3 || len(sh.Rows[1]) != 0 || len(sh.Rows[2]) != 1 || sh.Rows[2][0].Text != "합계" {
 		t.Errorf("rows = %v", sh.Rows)
