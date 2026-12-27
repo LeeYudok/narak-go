@@ -128,3 +128,37 @@ func TestGoDirective_RepoGoMod(t *testing.T) {
 		t.Errorf("repository go.mod: %v", err)
 	}
 }
+
+// 실패한 테스트가 있을 때만 변이를 잡은 것이다. 컴파일 오류는 판정이 아니라 오류다.
+func TestRunJobs_OnlyFailingTestsKill(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     string
+		survived bool
+		wantErr  bool
+	}{
+		{"passing test", "func TestX(t *testing.T) {}", true, false},
+		{"failing test", `func TestX(t *testing.T) { t.Error("caught") }`, false, false},
+		{"panicking test", `func TestX(t *testing.T) { panic("caught") }`, false, false},
+		{"compile error", "func TestX(t *testing.T) { unused := 1 }", false, true},
+	}
+	jobs := make([]job, len(cases))
+	for i, tc := range cases {
+		dir := t.TempDir()
+		for name, content := range map[string]string{
+			"go.mod":    "module jobtest\n\ngo 1.22\n",
+			"x_test.go": "package jobtest\n\nimport \"testing\"\n\n" + tc.body + "\n",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		jobs[i] = job{dir: dir}
+	}
+	runJobs(jobs)
+	for i, tc := range cases {
+		if got := jobs[i]; got.survived != tc.survived || (got.err != nil) != tc.wantErr {
+			t.Errorf("%s: survived = %v, err = %v, want survived %v, error %v", tc.name, got.survived, got.err, tc.survived, tc.wantErr)
+		}
+	}
+}
