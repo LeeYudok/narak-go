@@ -35,9 +35,10 @@ var greekAndSymbols = map[string]string{
 	"in": `\in`, "notin": `\notin`, "subset": `\subset`, "supset": `\supset`,
 	"subseteq": `\subseteq`, "supseteq": `\supseteq`, "cup": `\cup`, "cap": `\cap`,
 	"emptyset": `\emptyset`, "therefore": `\therefore`, "because": `\because`,
+	"rarrow": `\rightarrow`, "larrow": `\leftarrow`, "lrarrow": `\leftrightarrow`,
 	"rightarrow": `\rightarrow`, "leftarrow": `\leftarrow`, "leftrightarrow": `\leftrightarrow`,
 	"Rightarrow": `\Rightarrow`, "Leftarrow": `\Leftarrow`, "Leftrightarrow": `\Leftrightarrow`,
-	"deg": `^\circ`, "circ": `\circ`, "angle": `\angle`, "perp": `\perp`, "parallel": `\parallel`,
+	"prime": "'", "deg": `^\circ`, "circ": `\circ`, "angle": `\angle`, "perp": `\perp`, "parallel": `\parallel`,
 }
 
 // accents maps EqEdit accent/decoration commands to LaTeX wrappers.
@@ -92,6 +93,7 @@ type token struct {
 func tokenize(s string) []token {
 	var out []token
 	runes := []rune(s)
+	roman := false
 	for i := 0; i < len(runes); {
 		r := runes[i]
 		if unicode.IsSpace(r) {
@@ -123,7 +125,14 @@ func tokenize(s string) []token {
 				}
 				i++
 			}
-			out = append(out, token{kind: tokWord, val: string(runes[start:i])})
+			word := string(runes[start:i])
+			// Hancom reads a style word glued to what it styles: rmA is rm A.
+			if len(word) > 2 && strings.HasPrefix(word, "rm") {
+				roman, word = true, word[2:]
+			} else if roman && len(word) > 2 && strings.HasPrefix(word, "it") {
+				roman, word = false, word[2:]
+			}
+			out = append(out, token{kind: tokWord, val: word})
 			continue
 		}
 		if unicode.IsDigit(r) {
@@ -245,10 +254,12 @@ func (p *parser) parsePrimary() string {
 func (p *parser) parseWord(word string) string {
 	low := strings.ToLower(word)
 	switch low {
-	case "sqrt":
-		return `\sqrt{` + p.parseArg() + `}`
-	case "root":
+	case "sqrt", "root":
+		// Both forms take an index when "of" follows: sqrt 3 of x.
 		idx := p.parseArg()
+		if low == "sqrt" && (p.eof() || p.peek().kind != tokWord || !strings.EqualFold(p.peek().val, "of")) {
+			return `\sqrt{` + idx + `}`
+		}
 		if !p.eof() && p.peek().kind == tokWord && strings.EqualFold(p.peek().val, "of") {
 			p.next()
 		}
@@ -336,6 +347,10 @@ func (p *parser) parseEnv(env string) string {
 			}
 			continue
 		}
+		if t.kind == tokWord && isStyleWord(t.val) {
+			p.next()
+			continue
+		}
 		cell = append(cell, p.parsePrimary())
 	}
 	if !p.eof() && p.peek().kind == tokRBrace {
@@ -349,7 +364,7 @@ func (p *parser) parseEnv(env string) string {
 
 func isStyleWord(word string) bool {
 	switch strings.ToLower(word) {
-	case "rm", "it", "bold", "boldit", "nobold", "nonitalic":
+	case "rm", "it", "bold", "boldit", "nobold", "nonitalic", "eqalign":
 		return true
 	default:
 		return false

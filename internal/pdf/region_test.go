@@ -269,3 +269,24 @@ func TestPAE_PDF_PageTreeCycle_Spec(t *testing.T) {
 		t.Fatalf("pages = %d, err = %v", len(pages), err)
 	}
 }
+
+// 제목처럼 크거나 굵어도 설명, 이어진 글, 여러 칸으로 나뉜 줄은 제목이 아니다.
+func TestPAE_PDF_NotHeading_Spec(t *testing.T) {
+	body := prose("body", 100, 650, 6)
+	cases := []struct {
+		name string
+		runs []TextRun
+		want string
+	}{
+		{"제목", []TextRun{boldAt("Results", 100, 700, 10)}, "### Results"},
+		{"번호 없는 표 설명", []TextRun{boldAt("Table: observers", 100, 700, 10)}, "Table: observers"},
+		{"소문자로 이어진 글", []TextRun{boldAt("cropping methods", 100, 700, 10)}, "cropping methods"},
+		{"세 칸", []TextRun{boldAt("Alpha", 100, 700, 10), boldAt("Beta", 200, 700, 10), boldAt("Gamma", 300, 700, 10)}, "Alpha Beta Gamma"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			first, _, _ := strings.Cut(pageMarkdown(append(tc.runs, body...)), "\n")
+			wantText(t, first, tc.want)
+		})
+	}
+}

@@ -1,9 +1,7 @@
 package hwp
 
 import (
-	"bytes"
 	"encoding/binary"
-	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -28,10 +26,12 @@ func TestDecodeEqEditAndRender(t *testing.T) {
 		t.Fatal("non-eqed control must return false")
 	}
 
-	var buf bytes.Buffer
-	r := &mdRenderer{w: &buf}
-	r.renderAnchoredControls(&Paragraph{Record: &Record{Children: []*Record{ctrl}}})
-	if got := strings.TrimSpace(buf.String()); got != `$\frac{a+b}{c}$` {
-		t.Fatalf("rendered eqed = %q, want %q", got, `$\frac{a+b}{c}$`)
+	// 수식은 문장에서 놓인 자리에 나온다.
+	p := &Paragraph{
+		Text: "값은 이다.", Controls: []Control{{Code: CtrlObject, Pos: 3}},
+		Record: &Record{Children: []*Record{ctrl}},
+	}
+	if got, want := (paraMarks{}).text(p), `값은 $\frac{a+b}{c}$이다.`; got != want {
+		t.Fatalf("rendered eqed = %q, want %q", got, want)
 	}
 }

@@ -5,12 +5,8 @@
 package hwpx
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/xml"
-	"errors"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 
@@ -22,25 +18,15 @@ import (
 // Contents/sectionN.xml files as a Sheet. The Sheet name identifies the
 // section and the 1-based table index inside it.
 func ParseFile(path string) ([]model.Sheet, error) {
-	zr, err := zip.OpenReader(path)
+	blocks, err := ParseBlocks(path)
 	if err != nil {
-		return nil, fmt.Errorf(`open zip %s: %w`, path, err)
-	}
-	defer zr.Close()
-	if err := checkZipEntryCount(&zr.Reader, MaxZipEntries); err != nil {
 		return nil, err
 	}
-
 	var sheets []model.Sheet
-	for _, zf := range zr.File {
-		if !isSectionEntry(zf.Name) {
-			continue
+	for _, b := range blocks {
+		if b.Sheet != nil {
+			sheets = append(sheets, *b.Sheet)
 		}
-		secSheets, err := parseSection(zf)
-		if err != nil {
-			return nil, fmt.Errorf(`section %s: %w`, zf.Name, err)
-		}
-		sheets = append(sheets, secSheets...)
 	}
 	if len(sheets) == 0 {
 		return nil, fmt.Errorf(`no table found in %s`, path)
@@ -57,37 +43,6 @@ func isSectionEntry(name string) bool {
 	return strings.HasPrefix(base, `section`) && strings.HasSuffix(base, `.xml`)
 }
 
-func parseSection(zf *zip.File) ([]model.Sheet, error) {
-	data, err := readZipEntryLimited(zf, MaxEntryDecompressedBytes)
-	if err != nil {
-		return nil, err
-	}
-
-	idx := 0
-	var out []model.Sheet
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		se, ok := tok.(xml.StartElement)
-		if !ok || se.Name.Local != `tbl` {
-			continue
-		}
-		idx++
-		sh, _, err := parseTable(dec, sectionLabel(zf.Name), idx)
-		if err != nil {
-			return nil, fmt.Errorf(`table %d: %w`, idx, err)
-		}
-		out = append(out, sh)
-	}
-	return out, nil
-}
-
 // sectionLabel turns "Contents/section0.xml" into "section0".
 func sectionLabel(name string) string {
 	base := name
@@ -97,68 +52,11 @@ func sectionLabel(name string) string {
 	return strings.TrimSuffix(base, `.xml`)
 }
 
-// parseTable reads a complete <tbl> subtree and returns it as a Sheet with
-// its caption. The decoder is positioned just after the <tbl> start token.
-func parseTable(dec *xml.Decoder, sec string, idx int) (model.Sheet, caption, error) {
-	pt, err := parseTableData(dec, decodeRefs{})
-	if err != nil {
-		return model.Sheet{}, caption{}, err
-	}
-	return toSheet(fmt.Sprintf(`%s#table%d`, sec, idx), pt.cells), pt.caption, nil
-}
-
-// caption is the caption text of a table or picture. before reports whether it
-// reads ahead of the object (side TOP or LEFT).
-type caption struct {
-	text   string
-	before bool
-}
-
-// parseCaption reads a complete <caption> subtree, one line per paragraph.
-// The decoder is positioned just after start.
-func parseCaption(dec *xml.Decoder, start xml.StartElement) (caption, error) {
-	side := xmlAttr(start, "side")
-	c := caption{before: side == "TOP" || side == "LEFT"}
-	var lines []string
-	var line strings.Builder
-	inT := false
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return c, err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if elemName(t.Name, "t") == "t" {
-				inT = true
-			}
-		case xml.CharData:
-			if inT {
-				line.Write(t)
-			}
-		case xml.EndElement:
-			switch elemName(t.Name, "t", "p", "caption") {
-			case "t":
-				inT = false
-			case "p":
-				if s := strings.TrimSpace(line.String()); s != "" {
-					lines = append(lines, s)
-				}
-				line.Reset()
-			case "caption":
-				c.text = strings.Join(lines, "\n")
-				return c, nil
-			}
-		}
-	}
-}
-
 type parsedTable struct {
 	cells      []cell
 	outMargin  *docir.BoxMargin
 	inMargin   *docir.BoxMargin
 	pageHiding *docir.PageHiding
-	caption    caption
 }
 
 var (
@@ -192,13 +90,7 @@ func parseTableData(dec *xml.Decoder, refs decodeRefs) (parsedTable, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			switch elemName(t.Name, "tc", "outMargin", "inMargin", "caption") {
-			case "caption":
-				c, err := parseCaption(dec, t)
-				if err != nil {
-					return parsedTable{}, err
-				}
-				pt.caption = c
+			switch elemName(t.Name, "tc", "outMargin", "inMargin") {
 			case "tc":
 				c, err := parseCell(dec, xmlAttr(t, "borderFillIDRef"), refs)
 				if err != nil {
@@ -249,7 +141,7 @@ type cell struct {
 	borders                    *docir.CellBorders
 	margin                     *docir.BoxMargin
 	vertAlign                  string
-	text                       string // every <hp:t> joined by line breaks, for the markdown sheet
+	text                       string // one line per paragraph, set only by bodyReader for the markdown sheet
 	paras                      []docir.Paragraph
 	tables                     []*docir.Table
 	images                     []*docir.Image
@@ -274,9 +166,7 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 			c.borders = &cp
 		}
 	}
-	var textParts []string
 	inT := false
-	var tbuf strings.Builder
 	var pt paraText
 	pDepth, pObj, pHasObj := 0, false, false
 	var styleRef, paraPrRef string
@@ -297,15 +187,12 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 			switch t.Name.Local {
 			case `t`:
 				inT = true
-				tbuf.Reset()
 			case `tab`:
 				if inT {
-					tbuf.WriteByte('\t')
 					pt.write("\t")
 				}
 			case `lineBreak`:
 				if inT {
-					tbuf.WriteByte('\n')
 					pt.write("\n")
 				}
 			case `p`:
@@ -350,17 +237,6 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 				if nested.pageHiding != nil {
 					c.pageHiding = mergePageHiding(c.pageHiding, nested.pageHiding)
 				}
-				if nested.caption.before && nested.caption.text != "" {
-					textParts = append(textParts, nested.caption.text)
-				}
-				for _, nc := range nested.cells {
-					if nc.text != "" {
-						textParts = append(textParts, nc.text)
-					}
-				}
-				if !nested.caption.before && nested.caption.text != "" {
-					textParts = append(textParts, nested.caption.text)
-				}
 				tbl := cellsToTable(nested, t)
 				tbl.ParaStyle = refs.paraStyleOf(paraPrRef)
 				tbl.CharStyle = refs.charStyleOf(pt.charPr, styleRef)
@@ -381,10 +257,7 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 					pt.clearText()
 				}
 				pObj = true
-				img, picCaption := parsePic(dec, refs.binMap)
-				if picCaption != "" {
-					textParts = append(textParts, picCaption)
-				}
+				img := parsePic(dec, refs.binMap)
 				if img != nil {
 					pHasObj = true
 					img.ParaStyle = refs.paraStyleOf(paraPrRef)
@@ -398,24 +271,8 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 				}
 			case `rect`, `ellipse`, `line`, `container`, `equation`, `ole`:
 				pObj = true
-			case `cellAddr`:
-				for _, a := range t.Attr {
-					switch a.Name.Local {
-					case `colAddr`:
-						fmt.Sscanf(a.Value, `%d`, &c.col)
-					case `rowAddr`:
-						fmt.Sscanf(a.Value, `%d`, &c.row)
-					}
-				}
-			case `cellSpan`:
-				for _, a := range t.Attr {
-					switch a.Name.Local {
-					case `colSpan`:
-						fmt.Sscanf(a.Value, `%d`, &c.colSpan)
-					case `rowSpan`:
-						fmt.Sscanf(a.Value, `%d`, &c.rowSpan)
-					}
-				}
+			case `cellAddr`, `cellSpan`:
+				c.place(t)
 			case `cellSz`:
 				c.width, c.height = cellSize(xmlAttr(t, "width")), cellSize(xmlAttr(t, "height"))
 			case `cellMargin`:
@@ -423,15 +280,11 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 			}
 		case xml.CharData:
 			if inT {
-				tbuf.Write(t)
 				pt.write(string(t))
 			}
 		case xml.EndElement:
 			switch t.Name.Local {
 			case `t`:
-				if inT {
-					textParts = append(textParts, tbuf.String())
-				}
 				inT = false
 			case `p`:
 				if pDepth == 1 && (!pObj || strings.TrimSpace(pt.String()) != "") {
@@ -439,10 +292,21 @@ func parseCell(dec *xml.Decoder, bfRef string, refs decodeRefs) (cell, error) {
 				}
 				pDepth--
 			case `tc`:
-				c.text = strings.Join(textParts, "\n")
 				return c, nil
 			}
 		}
+	}
+}
+
+// place reads the cellAddr or cellSpan element of a cell.
+func (c *cell) place(t xml.StartElement) {
+	switch elemName(t.Name, "cellAddr", "cellSpan") {
+	case "cellAddr":
+		fmt.Sscanf(xmlAttr(t, "colAddr"), `%d`, &c.col)
+		fmt.Sscanf(xmlAttr(t, "rowAddr"), `%d`, &c.row)
+	case "cellSpan":
+		fmt.Sscanf(xmlAttr(t, "colSpan"), `%d`, &c.colSpan)
+		fmt.Sscanf(xmlAttr(t, "rowSpan"), `%d`, &c.rowSpan)
 	}
 }
 
