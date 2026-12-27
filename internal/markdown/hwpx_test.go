@@ -59,14 +59,14 @@ func TestConvertToMarkdown_hwpxMixed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConvertToMarkdown(hwpx) 오류: %v", err)
 	}
-	for _, want := range []string{"앞 문단", "뒤 문단", "## section0#table1", "|1|2|", "|3|4|"} {
+	for _, want := range []string{"앞 문단", "뒤 문단", "|1|2|", "|3|4|"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("결과에 %q 없음. 결과=%q", want, md)
 		}
 	}
-	// 문서 순서: 앞 문단 < 표 제목 < 뒤 문단
+	// 문서 순서: 앞 문단 < 표 < 뒤 문단
 	iFront := strings.Index(md, "앞 문단")
-	iTable := strings.Index(md, "## section0#table1")
+	iTable := strings.Index(md, "|1|2|")
 	iBack := strings.Index(md, "뒤 문단")
 	if iFront < 0 || iTable < 0 || iBack < 0 || !(iFront < iTable && iTable < iBack) {
 		t.Errorf("문서 순서 유지 실패 (앞=%d 표=%d 뒤=%d):\n%s", iFront, iTable, iBack, md)
@@ -132,5 +132,39 @@ func TestPAE_HWPX_TableText_Spec(t *testing.T) {
 			t.Fatalf("%q 가 없거나 순서가 다름:\n%s", want, md)
 		}
 		pos += i + len(want)
+	}
+}
+
+// TestPAE_Markdown_NoInternalTableHeading_Spec 는 표의 내부 이름(section0#table1)이
+// 제목으로 나오지 않고, 표가 앞뒤 문단과 빈 줄로 나뉘는지 확인한다.
+func TestPAE_Markdown_NoInternalTableHeading_Spec(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		write func(path string)
+	}{
+		{"혼합.hwpx", func(path string) { writeHWPX(t, path, hwpxMixedSection) }},
+		{"혼합.hml", func(path string) { writeHML(t, path, hmlMixed) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := filepath.Join(t.TempDir(), tc.name)
+			tc.write(src)
+			md, err := ConvertToMarkdown(src, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(md, "#") {
+				t.Errorf("원본에 없는 제목이 있다:\n%s", md)
+			}
+			lines := strings.Split(md, "\n")
+			for i, line := range lines {
+				table := strings.HasPrefix(line, "|")
+				if i > 0 && lines[i-1] != "" && line != "" && table != strings.HasPrefix(lines[i-1], "|") {
+					t.Errorf("표와 문단 사이에 빈 줄이 없다: %q / %q", lines[i-1], line)
+				}
+			}
+			if !strings.Contains(md, "|1|2|") {
+				t.Errorf("표가 없다:\n%s", md)
+			}
+		})
 	}
 }
