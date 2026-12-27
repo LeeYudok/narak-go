@@ -16,13 +16,19 @@ type TextRun struct {
 	// End 는 마지막 글자의 오른쪽 끝 X 다. 0 이면 폭을 모른다.
 	End  float64
 	Bold bool
+	// role 은 구조 태그가 이 글에 준 구실이다.
+	role structRole
+	// turn 은 쪽의 글과 다르게 누운 방향이다(1, 2, 3 은 90, 180, 270도). endY 는 그
+	// 마지막 글자가 끝나는 Y 다.
+	turn int
+	endY float64
 	// table 은 괘선 표를 대신하는 런이면 그 마크다운이다.
 	table string
 }
 
 // cTok 는 콘텐츠 스트림의 연산자/피연산자 토큰이다.
 type cTok struct {
-	typ int // 0 연산자, 1 숫자, 2 문자열, 3 배열, 4 이름
+	typ int // 0 연산자, 1 숫자, 2 문자열, 3 배열, 4 이름, 5 사전(num 은 그 MCID)
 	op  string
 	num float64
 	str []byte
@@ -50,8 +56,12 @@ func tokenizeContent(data []byte) []cTok {
 			}
 		case c == '<':
 			if l.i+1 < len(data) && data[l.i+1] == '<' {
-				if _, err := l.parseDict(); err != nil {
+				props, err := l.parseDict()
+				if err != nil {
 					return toks
+				}
+				if mcid, ok := props["MCID"].(float64); ok {
+					toks = append(toks, cTok{typ: 5, num: mcid})
 				}
 			} else if s, err := l.parseHexString(); err == nil {
 				toks = append(toks, cTok{typ: 2, str: []byte(s)})
@@ -153,6 +163,9 @@ type contentMachine struct {
 	glyphs, unknown int
 	path            path
 	rules           pageRules
+	// roles 는 표시 번호(MCID)마다의 구실, marks 는 지금 열려 있는 표시들의 구실이다.
+	roles []structRole
+	marks []structRole
 	// turned 는 글자 진행 방향(0, 90, 180, 270도)별 글자 수다.
 	turned [4]int
 }
@@ -251,8 +264,57 @@ func (m *contentMachine) eval(op string, p []cTok) {
 	case "BT":
 		m.Tm = [6]float64{1, 0, 0, 1, 0, 0}
 		m.lineMatrix = m.Tm
-	case "ET":
+	case "BMC", "BDC":
+		m.marks = append(m.marks, m.markRole(p))
+	case "EMC":
+		if n := len(m.marks); n > 0 {
+			m.marks = m.marks[:n-1]
+		}
 	}
+}
+
+// markRole 은 새로 여는 표시의 구실이다. 번호가 없는 표시는 바깥 표시를 따른다.
+func (m *contentMachine) markRole(p []cTok) structRole {
+	if len(p) > 0 && p[0].typ == 4 && string(p[0].str) == "Artifact" {
+		return structRole{plain: true}
+	}
+	if id, ok := m.markID(p); ok && id >= 0 && id < len(m.roles) {
+		return m.roles[id]
+	}
+	return m.role()
+}
+
+// markID 는 BDC 의 MCID 다. 속성은 그 자리의 사전이거나 Properties 자원의 이름이다.
+func (m *contentMachine) markID(p []cTok) (int, bool) {
+	if len(p) < 2 {
+		return 0, false
+	}
+	last := p[len(p)-1]
+	if last.typ == 5 {
+		return int(last.num), true
+	}
+	res, ok := pageResourceRef(m.d, m.page, "Properties")
+	if last.typ != 4 || !ok {
+		return 0, false
+	}
+	lists, err := resolveDict(m.d, res)
+	if err != nil {
+		return 0, false
+	}
+	props, err := resolveDict(m.d, lists[string(last.str)])
+	if err != nil {
+		return 0, false
+	}
+	_, ok = props["MCID"]
+	return resolveInt(m.d, props["MCID"]), ok
+}
+
+// role 은 지금 찍는 글의 구실이다.
+func (m *contentMachine) role() structRole {
+	if n := len(m.marks); n > 0 {
+		return m.marks[n-1]
+	}
+	return structRole{}
 }
 
 func (m *contentMachine) setFont(name string, size float64) {
@@ -329,8 +391,12 @@ func (m *contentMachine) drawForm(name string) {
 		// Resources 가 없는 폼은 쪽의 자원을 쓴다.
 		m.page, m.fonts = Dict{"Resources": form.Dict["Resources"]}, nil
 	}
+	if _, ok := form.Dict["StructParents"]; ok {
+		m.roles = m.d.contentRoles(form.Dict)
+	}
 	m.process(tokenizeContent(form.Data))
 	m.page, m.fonts, m.stack = saved.page, saved.fonts, saved.stack
+	m.roles, m.marks = saved.roles, saved.marks
 	m.ctm, m.text, m.formDepth = saved.ctm, saved.text, saved.formDepth
 	m.Tm, m.lineMatrix = saved.Tm, saved.lineMatrix
 }
@@ -380,7 +446,7 @@ func (m *contentMachine) showString(bs []byte) {
 	for _, g := range ts.font.glyphs(bs) {
 		x, y := m.origin(ts.rise)
 		m.advance(g.width * ts.fontSize * stretch)
-		end, _ := m.origin(ts.rise)
+		end, endY := m.origin(ts.rise)
 		blank := strings.TrimSpace(g.text) == ""
 		if g.unknown {
 			m.unknown++
@@ -395,14 +461,14 @@ func (m *contentMachine) showString(bs []byte) {
 				blanks = 0
 			}
 			if text.Len() == 0 {
-				run = TextRun{X: x, Y: y, Size: size, Bold: ts.font != nil && ts.font.bold}
+				run = TextRun{X: x, Y: y, Size: size, Bold: ts.font != nil && ts.font.bold, role: m.role(), turn: dir}
 			}
 			for ; blanks > 0 && text.Len() > 0; blanks-- {
 				text.WriteByte(' ')
 			}
 			blanks = 0
 			text.WriteString(g.text)
-			run.End = end
+			run.End, run.endY = end, endY
 		} else if g.text != "" {
 			blanks++
 		}
@@ -638,8 +704,14 @@ func (d *Document) collectPages(node Dict, out *[]Dict, seen map[uint64]bool) er
 			if err != nil {
 				return err
 			}
+			before := len(*out)
 			if err := d.collectPages(child, out, seen); err != nil {
 				return err
+			}
+			if ref, ok := k.(Ref); ok && d.pageNumbers != nil && len(*out) == before+1 {
+				if _, isNode := d.pageNumbers[ref.Num]; !isNode {
+					d.pageNumbers[ref.Num] = before + 1
+				}
 			}
 		}
 		return nil
@@ -654,6 +726,7 @@ type pageText struct {
 	rules pageRules
 	// glyphs 는 보이는 글자 수, unknown 은 그 가운데 글꼴 정보로 풀지 못한 수다.
 	glyphs, unknown int
+	hints           pageHints
 }
 
 // quarterTurns 는 글자가 0, 90, 180, 270도로 누운 쪽을 바로 세우는 행렬이다.
@@ -663,13 +736,14 @@ var quarterTurns = [4][6]float64{{1, 0, 0, 1, 0, 0}, {0, -1, 1, 0, 0, 0}, {-1, 0
 // 글자 대부분이 돌아가 있으면 바로 읽히는 방향으로 좌표를 돌린다.
 func (d *Document) pageRuns(page Dict) pageText {
 	toks := tokenizeContent(d.pageContent(page))
-	m := &contentMachine{d: d, page: page, ctm: quarterTurns[0]}
+	roles := d.contentRoles(page)
+	m := &contentMachine{d: d, page: page, ctm: quarterTurns[0], roles: roles}
 	m.process(toks)
 	turn := quarterTurns[0]
 	for dir, n := range m.turned {
 		if dir > 0 && n > m.glyphs/2 {
 			turn = quarterTurns[dir]
-			m = &contentMachine{d: d, page: page, ctm: turn}
+			m = &contentMachine{d: d, page: page, ctm: turn, roles: roles}
 			m.process(toks)
 			break
 		}
