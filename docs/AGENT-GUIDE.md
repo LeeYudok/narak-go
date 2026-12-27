@@ -130,7 +130,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `elapsed_ms`, `out`, `out_bytes` | `file` | 소요 시간(밀리초), 출력 파일 경로, 출력 파일 크기(바이트)다. |
 | `total`, `ok`, `warn`, `fail`, `elapsed_ms` | `summary` | 전체 파일 수, 상태별 건수, 총 소요 시간(밀리초)이다. |
 
-에이전트는 `status: "warn"`을 실패로 간주하지 않는다. `warnings` 배열로 확장자 위장, PDF 이미지 누락, HWP `BinData` 오류를 확인한다. 필요하면 사용자에게 알리거나 후속 OCR을 실행한다.
+에이전트는 `status: "warn"`을 실패로 간주하지 않는다. `warnings` 배열로 확장자 위장, PDF 이미지 누락, 지운 PDF 머리말·꼬리말·쪽번호, HWP `BinData` 오류를 확인한다. 필요하면 사용자에게 알리거나 후속 OCR을 실행한다.
 
 ---
 
