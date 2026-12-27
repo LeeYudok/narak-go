@@ -1124,7 +1124,7 @@ func hwpTableToIR(tab *Table, styles DocStyles, binMap map[string][]byte, docCom
 			Col:        int(c.Col),
 			RowSpan:    rs,
 			ColSpan:    cs,
-			Text:       strings.TrimSpace(cellText(c)),
+			Text:       storedText(c),
 			Paragraphs: cellParas,
 			Tables:     nestedTables,
 			Images:     cellImages,
@@ -1141,4 +1141,16 @@ func hwpTableToIR(tab *Table, styles DocStyles, binMap map[string][]byte, docCom
 		t.Cells = append(t.Cells, cell)
 	}
 	return t
+}
+
+// storedText joins the stored paragraph texts of a cell, without the numbers
+// and bullets: the IR keeps those as paragraph styles.
+func storedText(c *Cell) string {
+	var parts []string
+	for _, p := range c.Paragraphs {
+		if t := strings.TrimSpace(p.Text); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	return strings.Join(parts, "\n")
 }

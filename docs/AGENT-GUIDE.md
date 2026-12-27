@@ -276,8 +276,8 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 
 | 포맷 | 확장자 | 구현 패키지 | 주요 추출·변환 기능 |
 | :--- | :--- | :--- | :--- |
-| HWP 5.0 | `.hwp`, `.hwt` | `internal/hwp` | 본문, 병합 표, 중첩 표, 다단, 머리말·꼬리말, 각주·미주, 글상자, 인라인 이미지, 배포용(`ViewText`) 복호화. `.hwpx` 직접 변환 지원. Markdown 출력에서는 머리말·꼬리말과 숨은 설명을 뺀다 |
-| HWPX | `.hwpx`, `.hwtx` | `internal/hwpx` | 본문, 병합·중첩 표, 머리말·꼬리말, 각주·미주, 글상자, 이미지, 템플릿 병합 |
+| HWP 5.0 | `.hwp`, `.hwt` | `internal/hwp` | 본문, 문단 번호·글머리표, 양식 개체, 수식, 병합 표, 중첩 표, 다단, 머리말·꼬리말, 각주·미주, 글상자, 인라인 이미지, 배포용(`ViewText`) 복호화. `.hwpx` 직접 변환 지원. Markdown 출력에서는 머리말·꼬리말과 숨은 설명을 뺀다 |
+| HWPX | `.hwpx`, `.hwtx` | `internal/hwpx` | 본문, 문단 번호·글머리표, 병합·중첩 표, 머리말·꼬리말, 각주·미주, 글상자, 수식, 양식 개체, 이미지, 템플릿 병합. Markdown 출력에서는 머리말·꼬리말과 숨은 설명을 뺀다 |
 | HWPML | `.hml`, `.hwpml` | `internal/hwpml` | 본문 문단, 병합 표, 머리말·꼬리말, 각주·미주, 이미지 대체 텍스트 |
 | DOCX | `.docx` (`.docm` 읽기 포함) | `internal/docx` | 제목, 문단, 하이퍼링크, 목록, 병합 표, 머리말·꼬리말, 각주·미주, 주석(코멘트), 글상자, 첨부 이미지 |
 | XLSX | `.xlsx`, `.xlsm` | `internal/xlsx` | 시트별 다중 영역 병합 표 분리, 셀 수식 값·불리언, 하이퍼링크, 셀 메모, 차트 표 추출, 첨부 이미지 |
@@ -293,7 +293,7 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 
 | 포맷 | 확장자 | 구현 패키지 | 주요 추출 기능 |
 | :--- | :--- | :--- | :--- |
-| HWP 3.0 | `.hwp` (3.0 시그니처) | `internal/hwp3` | 3.0 바이너리 문단, 병합 표, 머리말·꼬리말 추출 (`narak.Read` 지원) |
+| HWP 3.0 | `.hwp` (3.0 시그니처) | `internal/hwp3` | 3.0 바이너리 문단, 개요 번호, 병합 표, 머리말·꼬리말 추출 (`narak.Read` 지원) |
 | DOC | `.doc` | `internal/doc` | CFB(Compound File Binary) 컨테이너 내 FIB(File Information Block)와 Piece Table 기반 본문·표 추출 |
 | XLS | `.xls` | `internal/xls` | BIFF 바이너리 시트, CP949 한글 인코딩, 병합 표, 셀 메모, 하이퍼링크, 차트 |
 | PPT | `.ppt` | `internal/ppt` | 바이너리 슬라이드 본문 텍스트, 발표자 노트 추출 |
