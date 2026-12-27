@@ -150,8 +150,9 @@ func (r *mdRenderer) writeCaption(c Caption) {
 }
 
 // docText normalises a paragraph's decoded text for Markdown: line, tab and
-// non-breaking breaks become spaces, symbol-font characters become the Unicode
-// character they look like, and other private-use formatting glyphs are removed. It returns "" when the paragraph carried no visible text.
+// non-breaking breaks become spaces, and private-use characters become the text
+// they draw or, when that is unknown, are removed. It returns "" when the
+// paragraph carried no visible text.
 func docText(s string) string {
 	return strings.TrimSpace(flattenText(s))
 }
@@ -159,21 +160,43 @@ func docText(s string) string {
 // flattenText is docText without the trimming, for pieces of a paragraph
 // such as character-shape runs.
 func flattenText(s string) string {
-	var b strings.Builder
-	b.Grow(len(s) + 8)
-	for _, r := range s {
-		switch {
-		case r == '\n', r == '\t', r == 0xA0:
-			b.WriteByte(' ')
-		case isHWPFormat(r):
-			if s, ok := docir.SymbolRune(r); ok {
-				b.WriteRune(s)
-			}
-		default:
-			b.WriteRune(r)
+	s, _ = docir.ReadableText(s)
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || r == 0xA0 {
+			return ' '
 		}
+		return r
+	}, s)
+}
+
+// UnreadableGlyphs counts the private-use characters of the text Render writes
+// that have no Unicode equivalent and are left out.
+func UnreadableGlyphs(doc *Document) int {
+	total := 0
+	for _, section := range doc.Sections {
+		total += unreadableGlyphs(section)
 	}
-	return b.String()
+	return total
+}
+
+func unreadableGlyphs(recs []*Record) int {
+	total := 0
+	for _, r := range recs {
+		if r.Tag == TagCtrlHeader {
+			switch CtrlID(r.Data) {
+			case "head", "foot", "tcmt":
+				continue
+			}
+		}
+		if r.Tag == TagParaText {
+			if text, err := DecodeParaText(r.Data); err == nil {
+				_, n := docir.ReadableText(text.Text)
+				total += n
+			}
+		}
+		total += unreadableGlyphs(r.Children)
+	}
+	return total
 }
 
 // isHWPFormat reports whether r is a private-use glyph HWP uses purely for

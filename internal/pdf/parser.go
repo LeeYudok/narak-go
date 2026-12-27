@@ -20,6 +20,12 @@ type Document struct {
 	objStm map[uint64]objStmRef
 	objs   map[uint64]interface{}
 	fonts  map[uint64]*fontInfo
+	// tags 는 한 번 읽은 구조 태그 트리다.
+	tags *structTree
+	// pageNumbers 는 쪽 객체 번호마다의 쪽 번호(1부터)다. Pages 가 채운다.
+	pageNumbers map[uint64]int
+	// dests 는 이름 붙은 목적지마다의 쪽 번호다.
+	dests map[string]int
 }
 
 // Open 은 PDF 바이트를 파싱해 Document 를 만든다.
@@ -30,6 +36,8 @@ func Open(data []byte) (*Document, error) {
 		objStm: map[uint64]objStmRef{},
 		objs:   map[uint64]interface{}{},
 		fonts:  map[uint64]*fontInfo{},
+
+		pageNumbers: map[uint64]int{},
 	}
 	off, err := d.findStartXref()
 	if err != nil {

@@ -521,14 +521,14 @@ func withRawText(b paraBody, raw string) paraBody {
 	k, left := 0, len([]rune(b.Spans[0].Text))
 	var cur []rune
 	for _, r := range w {
-		if !isHWPFormat(r) {
-			for left == 0 && k+1 < len(b.Spans) {
+		if n := len([]rune(flattenText(string(r)))); n > 0 {
+			for left <= 0 && k+1 < len(b.Spans) {
 				out.Spans[k] = textSpan{Text: string(cur), ShapeID: b.Spans[k].ShapeID}
 				cur = nil
 				k++
 				left = len([]rune(b.Spans[k].Text))
 			}
-			left--
+			left -= n
 		}
 		cur = append(cur, r)
 	}

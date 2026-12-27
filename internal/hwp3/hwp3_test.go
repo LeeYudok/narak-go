@@ -157,12 +157,12 @@ func TestDecodeTruncated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, err := parseBody(body)
+	full, _, err := parseBody(body)
 	if err != nil || len(full) == 0 {
 		t.Fatalf("parseBody = %d paragraphs, %v", len(full), err)
 	}
 	for n := 0; n < len(body); n += 7 {
-		_, err := parseBody(body[:n])
+		_, _, err := parseBody(body[:n])
 		if err == nil {
 			continue // the cut fell after the paragraph list
 		}

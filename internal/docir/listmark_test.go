@@ -56,9 +56,3 @@ func TestPAE_ListCounter_Levels_Spec(t *testing.T) {
 		}
 	}
 }
-
-func TestReadableSymbols(t *testing.T) {
-	if got, want := ReadableSymbols("가\uf081\U000F03C5\U000F0854나\ue000"), "가①□『나\ue000"; got != want {
-		t.Errorf("ReadableSymbols = %q, want %q", got, want)
-	}
-}

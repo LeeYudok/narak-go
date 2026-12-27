@@ -70,16 +70,19 @@ func splitCellsAt(ln textLine, gap func(size float64) float64) lineCells {
 // writeAlignedTable 은 rows 첫머리에서 열이 맞는 줄 묶음을 찾아 표로 쓰고 쓴 줄 수를
 // 돌려준다. 열은 맞지만 표가 아닌 묶음이면 쓰지 않고 줄 수와 false 를 돌려준다.
 func writeAlignedTable(sb *strings.Builder, rows []lineCells) (int, bool) {
-	n := alignedRows(rows)
+	n, header := alignedRows(rows), 0
 	if n < 2 {
-		return 0, false
+		if header, n = headerAbove(rows); n == 0 {
+			return 0, false
+		}
 	}
 	rows = rows[:n]
-	cols := tableColumns(rows)
-	if len(cols) < 2 || isProseTable(rows, cols) || isContents(rows) || isShortProse(rows) {
+	fit := fitTable(rows[header:])
+	fit.header += header
+	if len(fit.cols) < 2 || isProseTable(rows, fit.cols) || isContents(rows) || isShortProse(rows) {
 		return n, false
 	}
-	writeTable(sb, alignCells(rows, cols))
+	writeTable(sb, alignCells(rows, fit))
 	return n, true
 }
 
@@ -121,16 +124,15 @@ func isContents(rows []lineCells) bool {
 	return entries >= 3
 }
 
-// alignCells 는 줄의 낱말을 열마다 모아 표의 행으로 만든다.
-func alignCells(rows []lineCells, cols []float64) [][]string {
+// alignCells 는 줄의 칸을 열마다 모아 표의 행으로 만든다.
+func alignCells(rows []lineCells, fit tableFit) [][]string {
 	var out [][]string
 	for i, row := range rows {
-		values := make([]string, len(cols))
-		for _, c := range row {
-			for _, w := range c.words {
-				k := columnOf(cols, w)
-				values[k] = strings.TrimSpace(values[k] + " " + w.text)
-			}
+		var values []string
+		if i < fit.header {
+			values = fit.headerValues(row)
+		} else {
+			values = fit.rowValues(row)
 		}
 		if i > 0 && continuesRow(rows[i-1], row, values) {
 			prev := out[len(out)-1]
@@ -145,21 +147,25 @@ func alignCells(rows []lineCells, cols []float64) [][]string {
 }
 
 // mergeSplitColumns 는 어느 행에서도 함께 차지 않는 이웃한 두 열을 하나로 합친다.
-// 머리글과 값의 자리가 달라 한 열이 둘로 갈라진 것이다.
+// 머리글과 값의 자리가 달라 한 열이 둘로 갈라진 것이다. 다른 열도 거의 빈 기록 양식에서는
+// 값이 없어 함께 차지 않은 것이라 합치지 않는다.
 func mergeSplitColumns(rows [][]string) [][]string {
 	for k := 0; len(rows) >= 3 && k+1 < len(rows[0]) && len(rows[0]) > 2; {
 		split := true
-		left, right := 0, 0
-		for _, row := range rows {
-			if row[k] != "" {
-				left++
-			}
-			if row[k+1] != "" {
-				right++
-			}
+		pair, others := 0, 0
+		for r, row := range rows {
 			split = split && (row[k] == "" || row[k+1] == "")
+			for i, text := range row {
+				switch {
+				case text == "":
+				case i == k || i == k+1:
+					pair++
+				case r > 0:
+					others++
+				}
+			}
 		}
-		if !split || left+right < len(rows)-1 {
+		if !split || pair < len(rows)-1 || others*2 < (len(rows)-1)*(len(rows[0])-2) {
 			k++
 			continue
 		}

@@ -243,14 +243,3 @@ var hancomSymbols = map[rune]rune{
 	0xF0806: '┌', 0xF0807: '┬', 0xF0808: '┐', 0xF080C: '└', 0xF080E: '┘', 0xF080F: '─', 0xF0810: '│', 0xF081A: '─',
 	0xF0854: '『', 0xF0855: '』',
 }
-
-// ReadableSymbols replaces the private-use glyphs SymbolRune knows and keeps
-// every other character.
-func ReadableSymbols(s string) string {
-	return strings.Map(func(r rune) rune {
-		if known, ok := SymbolRune(r); ok {
-			return known
-		}
-		return r
-	}, s)
-}
