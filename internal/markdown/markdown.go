@@ -471,12 +471,34 @@ func ConvertDetectedToMarkdown(path, outDir string, r detect.Result) (string, er
 	return nonEmpty(path)(strings.TrimRight(sb.String(), "\n"), nil)
 }
 
-// writeTableBlock renders a table of a document body. Its Sheet name is an
-// internal label ("section0#table1"), not text of the document, so it is not
-// written as a heading.
+// writeTableBlock renders a table of a document body. Unlike a worksheet it is
+// one table, so it keeps its shape however many cells are empty. A table
+// without any text is left out. Its Sheet name is an internal label
+// ("section0#table1"), not text of the document, so it is not written.
 func writeTableBlock(w io.Writer, s model.Sheet) error {
-	s.Name = ""
-	return writeSheet(w, s, nil)
+	cols := 0
+	for _, m := range s.Merges {
+		cols = max(cols, m.C1+1)
+	}
+	empty := true
+	for _, row := range s.Rows {
+		for _, c := range row {
+			cols = max(cols, c.Col+1)
+			empty = empty && strings.TrimSpace(c.Text) == ""
+		}
+	}
+	if empty {
+		return nil
+	}
+	grid := make([][]string, len(s.Rows))
+	for r, row := range s.Rows {
+		grid[r] = make([]string, cols)
+		for _, c := range row {
+			grid[r][c.Col] = c.Text
+		}
+	}
+	docir.WriteTable(w, grid, s.Merges)
+	return nil
 }
 
 // writeSheet renders a sheet's merged-aware cell grid as Markdown tables,
@@ -780,10 +802,11 @@ func tableForRegion(g *grid, reg region, merges []model.MergeRange) string {
 	}
 	var localMerges []model.MergeRange
 	for _, m := range merges {
-		if m.R0 >= reg.r0 && m.R1 <= reg.r1 && m.C0 >= reg.c0 && m.C1 <= reg.c1 {
+		if m.R0 >= reg.r0 && m.R0 <= reg.r1 && m.C0 >= reg.c0 && m.C0 <= reg.c1 {
+			// A merge may reach past the last column or row that has text.
 			localMerges = append(localMerges, model.MergeRange{
 				R0: m.R0 - reg.r0, C0: m.C0 - reg.c0,
-				R1: m.R1 - reg.r0, C1: m.C1 - reg.c0,
+				R1: min(m.R1, reg.r1) - reg.r0, C1: min(m.C1, reg.c1) - reg.c0,
 			})
 		}
 	}
