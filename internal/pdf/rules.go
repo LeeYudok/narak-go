@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // ruleLine 은 쪽에 그려진 가로선 또는 세로선이다. at 은 선의 고정 좌표(가로선은 Y,
@@ -283,15 +284,16 @@ func slot(bounds []float64, pos float64) int {
 }
 
 // table 은 격자 안의 글을 칸에 나눠 담는다. 괘선이 없어 이어진 칸은 병합된 것으로
-// 보고 첫 칸에 글을 둔다. 돌려주는 두 번째 값은 표로 볼 수 있는지다.
-func (g *grid) table(words []TextRun) ([][]string, bool) {
+// 보고 첫 칸에 글을 둔다. 배경색으로 나눈 격자(loose)는 칠하지 않은 행에 세로 경계가
+// 없어 글이 놓인 자리로도 칸을 나눈다. 돌려주는 두 번째 값은 표로 볼 수 있는지다.
+func (g *grid) table(words []TextRun, loose bool) ([][]string, bool) {
 	rows, cols := len(g.ys)-1, len(g.xs)-1
 	root := make([]int, rows*cols)
 	for r := range rows {
 		for c := range cols {
 			i := r*cols + c
 			root[i] = i
-			if c > 0 && !covers(g.vertical, g.xs[c], g.ys[r], g.ys[r+1]) {
+			if c > 0 && !covers(g.vertical, g.xs[c], g.ys[r], g.ys[r+1]) && !(loose && splitsAt(words, g.xs[c], g.ys[r], g.ys[r+1])) {
 				root[i] = root[i-1]
 			} else if r > 0 && !covers(g.horizontal, g.ys[r], g.xs[c], g.xs[c+1]) {
 				root[i] = root[i-cols]
@@ -324,13 +326,16 @@ func (g *grid) table(words []TextRun) ([][]string, bool) {
 		out = append(out, splitStackedRow(row)...)
 	}
 	out = dropEmpty(out)
+	if loose {
+		out = mergeSplitColumns(out)
+	}
 	if filled < 3 || filled*10 < len(cells)*3 || len(out) < 2 {
 		return out, false
 	}
 	return out, len(out[0]) >= 2 || len(out) >= 3 && len(out) == rows
 }
 
-// splitStackedRow 는 가로선 없이 여러 행을 쌓아 둔 칸들을 행으로 나눈다. 셋 이상의 칸이
+// splitStackedRow 는 가로선 없이 여러 행을 쌓아 둔 칸들을 행으로 나눈다. 셋 이상의 칸(수량만 있는 칸은 둘)이
 // 같은 높이에 같은 수(셋 이상)의 줄을 띄엄띄엄 두었을 때만 나누고, 줄이 더 많은 칸은
 // 줄마다 바로 위 행에 붙인다.
 func splitStackedRow(row [][]textLine) [][]string {
@@ -379,12 +384,55 @@ func stackAnchor(row [][]textLine) []textLine {
 				same++
 			}
 		}
-		if same >= 3 {
+		if same >= 3 || same == 2 && isAmountColumn(lines) {
 			return lines
 		}
 		return []textLine{}
 	}
 	return []textLine{}
+}
+
+// isAmountColumn 은 줄마다 수량 하나만 있는 칸인지 본다.
+func isAmountColumn(lines []textLine) bool {
+	for _, ln := range lines {
+		if words := splitLine(ln); len(words) != 1 || !isAmount(words[0].text) {
+			return false
+		}
+	}
+	return true
+}
+
+// isAmount 는 낱말이 수량인지 본다. "2,454", "(3.1%)", "126K" 등이다.
+func isAmount(word string) bool {
+	digits, letters := 0, 0
+	for _, r := range word {
+		switch {
+		case unicode.IsDigit(r):
+			digits++
+		case unicode.IsLetter(r):
+			letters++
+		}
+	}
+	return digits > 0 && letters <= 1
+}
+
+// splitsAt 은 bottom..top 높이의 줄이 x 의 양쪽에 글을 두고 x 언저리를 비웠는지 본다.
+func splitsAt(words []TextRun, x, top, bottom float64) bool {
+	left, right := false, false
+	for _, w := range words {
+		if y := w.Y + w.Size*0.3; y > top || y <= bottom {
+			continue
+		}
+		switch end := textRunEnd(w); {
+		case end <= x:
+			left = true
+		case w.X >= x:
+			right = true
+		default:
+			return false
+		}
+	}
+	return left && right
 }
 
 // dropEmpty 는 글이 하나도 없는 행과 열을 뺀다. 겹선과 여백 칸이 만든 것이다.
@@ -472,7 +520,7 @@ func placeGrids(runs []TextRun, rules pageRules, open int) []TextRun {
 	for _, g := range findGrids(rules) {
 		place := area{g.xs[0], g.ys[len(g.ys)-1], g.xs[len(g.xs)-1], g.ys[0]}
 		in, rest := place.split(runs)
-		cells, ok := g.table(in)
+		cells, ok := g.table(in, open > 1)
 		if !ok {
 			continue
 		}

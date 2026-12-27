@@ -141,7 +141,34 @@ func alignCells(rows []lineCells, cols []float64) [][]string {
 		}
 		out = append(out, values)
 	}
-	return out
+	return mergeSplitColumns(out)
+}
+
+// mergeSplitColumns 는 어느 행에서도 함께 차지 않는 이웃한 두 열을 하나로 합친다.
+// 머리글과 값의 자리가 달라 한 열이 둘로 갈라진 것이다.
+func mergeSplitColumns(rows [][]string) [][]string {
+	for k := 0; len(rows) >= 3 && k+1 < len(rows[0]) && len(rows[0]) > 2; {
+		split := true
+		left, right := 0, 0
+		for _, row := range rows {
+			if row[k] != "" {
+				left++
+			}
+			if row[k+1] != "" {
+				right++
+			}
+			split = split && (row[k] == "" || row[k+1] == "")
+		}
+		if !split || left+right < len(rows)-1 {
+			k++
+			continue
+		}
+		for r, row := range rows {
+			merged := append(append([]string(nil), row[:k]...), row[k]+row[k+1])
+			rows[r] = append(merged, row[k+2:]...)
+		}
+	}
+	return rows
 }
 
 // continuesRow 는 줄이 바로 위 행의 칸에서 이어진 둘째 줄인지 본다. 첫 열이 비어 있고

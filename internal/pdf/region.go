@@ -289,11 +289,16 @@ func headingAt(lines []textLine, rows []lineCells, style bodyStyle) (int, int) {
 		units += textUnits(rows[n].text())
 		n++
 	}
+	for _, row := range rows[:n] {
+		if len(row) >= 3 {
+			return 0, n // 여러 칸으로 나뉜 줄은 표나 나란한 글이다.
+		}
+	}
 	text := rows[0].text()
 	if n > maxHeadingLines || units > maxHeadingUnits || !hasWord(text) || isCaption(text) || isListItem(text) {
 		return 0, n
 	}
-	if ratio < 1.3 && strings.HasSuffix(rows[n-1].text(), ".") {
+	if ratio < 1.3 && (startsLower(text) || strings.HasSuffix(rows[n-1].text(), ".")) {
 		return 0, n
 	}
 	switch {
@@ -347,9 +352,15 @@ func isCaption(text string) bool {
 	lower := strings.ToLower(strings.TrimLeft(text, "<[( "))
 	for _, word := range []string{"figure", "fig.", "table", "chart", "그림", "표", "도표", "사진"} {
 		rest, ok := strings.CutPrefix(lower, word)
-		if rest = strings.TrimLeft(rest, " "); ok && rest != "" && rest[0] >= '0' && rest[0] <= '9' {
+		if rest = strings.TrimLeft(rest, " "); ok && rest != "" && (rest[0] >= '0' && rest[0] <= '9' || rest[0] == ':') {
 			return true
 		}
 	}
 	return false
+}
+
+// startsLower 는 글이 라틴 소문자로 시작하는지 본다. 앞줄에서 이어진 글이다.
+func startsLower(text string) bool {
+	first, _ := utf8.DecodeRuneInString(text)
+	return unicode.IsLower(first)
 }
