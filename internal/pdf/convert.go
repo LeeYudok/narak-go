@@ -71,7 +71,8 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 			pageMDs[i] = pageMarkdown(runs)
 		}
 	}
-	pageMDs = stripRunningHeadersFooters(pageMDs)
+	pageMDs, removed := stripRunningHeadersFooters(pageMDs)
+	rep.Warnings = append(rep.Warnings, removed...)
 
 	for i, page := range pages {
 		if i > 0 {

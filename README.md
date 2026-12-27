@@ -139,8 +139,9 @@ nk -o ./output sample.hwp
 # 2) 재귀 변환 + 압축 해제 + 택소노미 프론트매터 + 이미지 추출 + manifest 색인
 nk -r -m -i -manifest ./output/manifest.jsonl -o ./output ./docs
 
-# 3) 다중 출력 포맷 (md | html | text | chunks) 및 블록 앵커
+# 3) 다중 출력 포맷 (md | html | text | chunks | json) 및 블록 앵커
 nk -F chunks -o ./rag sample.hwpx
+nk -F json -o ./rag sample.hwpx     # 제목별 구역(sections)과 표(tables)를 나눈 JSON
 nk --anchors -o ./output sample.hwpx
 
 # 4) 첨부 이미지 Vision OCR (Ollama / llmgw + SHA-256 캐시)
@@ -162,7 +163,7 @@ nk --version
 `-log <path>` 는 변환한 파일마다 JSONL 한 줄을 쓰고, 실행 끝에 요약 줄을 쓴다.
 
 - 파일 레코드: `kind`(`file`), `ts`(`YYYY-MM-DD HH:MM:SS.mmm`, 로컬 시각), `path`, `rel`, `format`(내용으로 감지한 형식), `status`(`ok`|`warn`|`fail`), `error`, `warnings`, `elapsed_ms`, `out`, `out_bytes`. `error`·`warnings` 는 값이 있을 때만 쓴다.
-- `warn` 은 변환은 됐지만 건너뛴 부분이 있다는 뜻이다. 예: 확장자와 내용이 다른 파일(`detect: content is text, extension .hwp`), 풀지 못한 PDF 이미지, 읽지 못한 HWP BinData.
+- `warn` 은 변환은 됐지만 건너뛴 부분이 있다는 뜻이다. 예: 확장자와 내용이 다른 파일(`detect: content is text, extension .hwp`), 풀지 못한 PDF 이미지, 읽지 못한 HWP BinData, 쪽마다 되풀이돼 지운 PDF 머리말·꼬리말·쪽번호(`pdf: removed page number footer on 12 pages, first: "- 1 -"`).
 - 압축 파일(`-r`)은 안의 문서마다 레코드를 쓴다. `path`·`rel` 은 `<압축파일>::<문서>` 형식이다.
 - 요약 레코드: `kind`(`summary`), `ts`, `total`, `ok`, `warn`, `fail`, `elapsed_ms`.
 - 파일별 줄의 순서는 병렬 처리 순서를 따르고, 요약 줄은 항상 마지막이다.
