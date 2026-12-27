@@ -55,14 +55,13 @@ narak-go/
 
 ### 지원 OS 및 CI
 
-GitHub Actions(`.github/workflows/ci.yml`)는 `go.mod`의 Go 버전을 읽어 아래 4개 환경에서 `buildcheck`를 실행합니다.
+GitHub Actions(`.github/workflows/ci.yml`)는 `go.mod`의 Go 버전을 읽어 아래 환경에서 `buildcheck`를 실행합니다. macOS는 러너 대기가 길어 `main`에 push할 때만 검사합니다.
 
-| 환경 | CI 잡 | 검사 명령 |
-| --- | --- | --- |
-| Ubuntu (Linux) | `buildcheck (ubuntu-latest)` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
-| Rocky Linux 9.8 (container) | `buildcheck-rocky` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
-| Windows | `buildcheck (windows-latest)` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
-| macOS | `buildcheck (macos-latest)` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+| 환경 | CI 잡 | 실행 시점 | 검사 명령 |
+| --- | --- | --- | --- |
+| Rocky Linux 9.8 (container) | `buildcheck-rocky` | PR, `main` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+| Windows | `buildcheck (windows-latest)` | PR, `main` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
+| macOS | `buildcheck (macos-latest)` | `main` | `go run ./scripts/go/buildcheck -base-ref origin/main` |
 
 Rocky Linux 9.8 기본 저장소의 Go는 `go.mod`가 요구하는 버전보다 낮을 수 있으므로, `go version`을 확인하고 필요하면 공식 배포본을 설치합니다.
 
