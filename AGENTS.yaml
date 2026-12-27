@@ -37,6 +37,7 @@ nodes:
 # Core engine
 - {id: docir, type: go-package, label: 'Shared Document IR, Codec interface, helpers, VerifyRoundTrip', path: internal/docir, area: core}
 - {id: detect, type: go-package, label: 'Content-first format and DRM detection', path: internal/detect, area: core}
+- {id: drm, type: go-package, label: 'DRM check and vendor cipher placeholders (not implemented, not wired)', path: internal/drm, area: core}
 - {id: router, type: go-package, label: 'Format router to Markdown (ConvertFileReport, warnings)', path: internal/markdown, area: core}
 - {id: hwp, type: go-package, label: 'HWP 5.0 codec (incl. distribution docs)', path: internal/hwp, area: core}
 - {id: hwp3, type: go-package, label: 'HWP 3.0 reader (read only)', path: internal/hwp3, area: core}
@@ -84,6 +85,7 @@ edges:
 - {from: narak, to: office-formats, rel: imports}
 - {from: narak, to: narakconvert, rel: imports}
 - {from: narakconvert, to: router, rel: imports}
+- {from: drm, to: detect, rel: imports}
 - {from: router, to: detect, rel: imports}
 - {from: router, to: docir, rel: imports}
 - {from: router, to: hwp, rel: imports}

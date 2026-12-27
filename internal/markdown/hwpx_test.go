@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"archive/zip"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,5 +96,41 @@ func TestConvertFile_hwpxWritesFile(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("출력에 %q 없음. 내용=%q", want, string(b))
 		}
+	}
+}
+
+// 빈 행이 있는 표에서 병합 칸이 다른 행의 글을 덮으면 안 되고, 표 캡션도
+// 적힌 쪽에 남아야 한다.
+func TestPAE_HWPX_TableText_Spec(t *testing.T) {
+	cell := func(row, col, colSpan int, text string) string {
+		return fmt.Sprintf(`<hp:tc><hp:subList><hp:p><hp:run><hp:t>%s</hp:t></hp:run></hp:p></hp:subList>`+
+			`<hp:cellAddr colAddr="%d" rowAddr="%d"/><hp:cellSpan colSpan="%d" rowSpan="1"/></hp:tc>`, text, col, row, colSpan)
+	}
+	caption := func(side, text string) string {
+		return `<hp:caption side="` + side + `"><hp:subList><hp:p><hp:run><hp:t>` + text + `</hp:t></hp:run></hp:p></hp:subList></hp:caption>`
+	}
+	table := func(inner string) string {
+		return `<hp:p><hp:run><hp:tbl>` + inner + `</hp:tbl></hp:run></hp:p>`
+	}
+	src := filepath.Join(t.TempDir(), "표.hwpx")
+	writeHWPX(t, src, `<hs:sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section">`+
+		table(caption("TOP", "위 캡션")+
+			`<hp:tr>`+cell(0, 0, 1, "구분")+cell(0, 1, 1, "내용")+`</hp:tr>`+
+			`<hp:tr>`+cell(1, 0, 2, "")+`</hp:tr>`+
+			`<hp:tr>`+cell(2, 0, 1, "가")+cell(2, 1, 1, "나")+`</hp:tr>`+
+			`<hp:tr>`+cell(3, 0, 2, "합친 칸")+`</hp:tr>`)+
+		table(caption("BOTTOM", "아래 캡션")+`<hp:tr>`+cell(0, 0, 1, "둘째 표")+`</hp:tr>`)+
+		`</hs:sec>`)
+	md, err := ConvertToMarkdown(src, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := 0
+	for _, want := range []string{"위 캡션", "구분", "내용", ">가<", ">나<", `<td colspan="2">합친 칸</td>`, "둘째 표", "아래 캡션"} {
+		i := strings.Index(md[pos:], want)
+		if i < 0 {
+			t.Fatalf("%q 가 없거나 순서가 다름:\n%s", want, md)
+		}
+		pos += i + len(want)
 	}
 }

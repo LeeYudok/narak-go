@@ -151,7 +151,7 @@ func applySheetHyperlinks(zf *zip.File, sh *model.Sheet, rels map[string]relEntr
 }
 
 func parseCellCoord(ref string) (row, col int) {
-	col = cellToCol(ref)
+	col = cellToCol(ref) - 1
 	if col < 0 {
 		return -1, -1
 	}

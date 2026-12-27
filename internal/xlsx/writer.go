@@ -87,14 +87,6 @@ func (Codec) Decode(b []byte) (*docir.Document, error) {
 	for i, sh := range wb.Sheets {
 		sec := docir.Section{Name: fmt.Sprintf("section%d", i)}
 		if len(sh.Rows) > 0 {
-			// parser.Open uses 1-based Col indices (A=1); normalize to 0-based.
-			for r := range sh.Rows {
-				for c := range sh.Rows[r] {
-					if sh.Rows[r][c].Col > 0 {
-						sh.Rows[r][c].Col--
-					}
-				}
-			}
 			sec.Blocks = append(sec.Blocks, docir.Block{
 				Table: docir.SheetToTable(&sh),
 			})

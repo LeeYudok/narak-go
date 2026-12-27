@@ -263,6 +263,8 @@ func parseSheet(zf *zip.File, sst []string, name string, ss *styleSheet) (model.
 
 	dec := xml.NewDecoder(rc)
 	var cur model.Row
+	var rowNumbers []int
+	rowIndex, nextCol := -1, 0
 	var curStyle int
 	var curType model.CellType
 	var sharedString bool
@@ -300,6 +302,7 @@ func parseSheet(zf *zip.File, sst []string, name string, ss *styleSheet) (model.
 	flushRow := func() {
 		if len(cur) > 0 {
 			sh.Rows = append(sh.Rows, cur)
+			rowNumbers = append(rowNumbers, max(rowIndex, 0))
 			cur = nil
 		}
 	}
@@ -315,9 +318,20 @@ func parseSheet(zf *zip.File, sst []string, name string, ss *styleSheet) (model.
 		switch tc := tok.(type) {
 		case xml.StartElement:
 			switch tc.Name.Local {
+			case `row`:
+				// r 은 선택 속성이다. 없으면 앞 행의 다음 행이다.
+				rowIndex++
+				if n := atoi(getRef(tc)); n > 0 {
+					rowIndex = n - 1
+				}
+				nextCol = 0
 			case `c`:
 				flushCell()
-				cellCol = cellToCol(getRef(tc))
+				cellCol = nextCol
+				if col := cellToCol(getRef(tc)); col > 0 {
+					cellCol = col - 1
+				}
+				nextCol = cellCol + 1
 				curStyle = getStyleIndex(tc)
 				curType = cellTypeOf(tc)
 				cellType := getType(tc)
@@ -388,7 +402,36 @@ func parseSheet(zf *zip.File, sst []string, name string, ss *styleSheet) (model.
 			}
 		}
 	}
+	placeRows(&sh, rowNumbers)
 	return sh, nil
+}
+
+// maxPlacedCells 는 빈 행을 채운 시트가 가질 수 있는 칸 수의 상한이다(메모리 보호).
+const maxPlacedCells = 1 << 22
+
+// placeRows 는 생략된 빈 행을 채워 행 번호와 sh.Rows 의 순서를 맞춘다. 병합과
+// 링크는 원래 행 번호를 쓴다. 채운 시트가 너무 크면 행을 붙여 두고, 자리가 맞지
+// 않는 병합을 버린다.
+func placeRows(sh *model.Sheet, rowNumbers []int) {
+	last, cols := -1, 0
+	for i, n := range rowNumbers {
+		last = max(last, n)
+		for _, c := range sh.Rows[i] {
+			cols = max(cols, c.Col+1)
+		}
+	}
+	if last+1 == len(sh.Rows) || cols == 0 {
+		return
+	}
+	if last >= maxPlacedCells/cols {
+		sh.Merges = nil
+		return
+	}
+	rows := make([]model.Row, last+1)
+	for i, n := range rowNumbers {
+		rows[n] = append(rows[n], sh.Rows[i]...)
+	}
+	sh.Rows = rows
 }
 
 // cellTypeOf maps a cell's t= attribute to a model.CellType. Cells without a
@@ -498,6 +541,8 @@ func sheetName(name string) string {
 	return strings.TrimSuffix(rest, `.xml`)
 }
 
+// cellToCol returns the 1-based column of an A1-style reference, or 0 when ref
+// has no column letters.
 func cellToCol(ref string) int {
 	col := 0
 	for _, r := range ref {

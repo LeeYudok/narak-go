@@ -13,6 +13,11 @@ type TextRun struct {
 	X    float64
 	Y    float64
 	Size float64
+	// End 는 마지막 글자의 오른쪽 끝 X 다. 0 이면 폭을 모른다.
+	End  float64
+	Bold bool
+	// table 은 괘선 표를 대신하는 런이면 그 마크다운이다.
+	table string
 }
 
 // cTok 는 콘텐츠 스트림의 연산자/피연산자 토큰이다.
@@ -74,7 +79,8 @@ func tokenizeContent(data []byte) []cTok {
 		default:
 			op := l.readToken()
 			if op == "" {
-				return toks
+				l.i++ // 짝이 없는 구분자 하나 때문에 남은 글을 버리지 않는다.
+				continue
 			}
 			if op == "BI" {
 				skipInlineImage(data, &l.i)
@@ -106,28 +112,49 @@ func skipInlineImage(data []byte, i *int) {
 	*i = len(data)
 }
 
-// fontInfo 는 콘텐츠 텍스트 디코딩에 쓰는 폰트 메타데이터다.
-type fontInfo struct {
-	toUnicode unicodeCMap
-	firstChar int
-	widths    []float64
+// textState 는 q/Q 가 저장하고 되돌리는 글자 상태다.
+type textState struct {
+	font      *fontInfo
+	fontSize  float64
+	leading   float64
+	charSpace float64
+	wordSpace float64
+	rise      float64
+	// stretch 는 Tz 백분율을 100 으로 나눈 값에서 1 을 뺀 것이다.
+	stretch float64
 }
+
+// graphicsState 는 q 가 쌓는 상태다.
+type graphicsState struct {
+	ctm  [6]float64
+	text textState
+}
+
+// 악의적으로 겹친 Form XObject 가 끝없이 펼쳐지지 않게 하는 한도다.
+const (
+	maxFormDepth = 12
+	maxPageForms = 5000
+)
 
 // contentMachine 은 콘텐츠 연산자를 실행하며 텍스트 런을 수집한다.
 type contentMachine struct {
 	d          *Document
 	page       Dict
 	runs       []TextRun
-	font       *fontInfo
+	text       textState
 	fonts      map[string]*fontInfo
-	fontSize   float64
-	leading    float64
-	charSpace  float64
-	wordSpace  float64
 	Tm         [6]float64
 	lineMatrix [6]float64
 	ctm        [6]float64
-	ctmStack   [][6]float64
+	stack      []graphicsState
+	formDepth  int
+	forms      int
+	// glyphs 는 보이는 글자 수, unknown 은 그 가운데 풀지 못한 글자 수다.
+	glyphs, unknown int
+	path            path
+	rules           pageRules
+	// turned 는 글자 진행 방향(0, 90, 180, 270도)별 글자 수다.
+	turned [4]int
 }
 
 func (m *contentMachine) process(toks []cTok) {
@@ -155,6 +182,9 @@ func (m *contentMachine) eval(op string, p []cTok) {
 		}
 	case "\"":
 		if s, ok := takeLastString(p); ok {
+			if x, y, ok := takeTwoNums(p); ok {
+				m.text.wordSpace, m.text.charSpace = x, y
+			}
 			m.nextLine()
 			m.showString(s)
 		}
@@ -168,7 +198,7 @@ func (m *contentMachine) eval(op string, p []cTok) {
 		}
 	case "TD":
 		if x, y, ok := takeTwoNums(p); ok {
-			m.leading = -y
+			m.text.leading = -y
 			m.translateLine(x, y)
 		}
 	case "Tm":
@@ -180,11 +210,17 @@ func (m *contentMachine) eval(op string, p []cTok) {
 			m.ctm = mulMatrix(n, m.ctm)
 		}
 	case "q":
-		m.ctmStack = append(m.ctmStack, m.ctm)
+		m.stack = append(m.stack, graphicsState{ctm: m.ctm, text: m.text})
 	case "Q":
-		if n := len(m.ctmStack); n > 0 {
-			m.ctm = m.ctmStack[n-1]
-			m.ctmStack = m.ctmStack[:n-1]
+		if n := len(m.stack); n > 0 {
+			m.ctm, m.text = m.stack[n-1].ctm, m.stack[n-1].text
+			m.stack = m.stack[:n-1]
+		}
+	case "m", "l", "c", "v", "y", "h", "re", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n":
+		m.pathOp(op, p)
+	case "Do":
+		if len(p) > 0 && p[len(p)-1].typ == 4 {
+			m.drawForm(string(p[len(p)-1].str))
 		}
 	case "Tf":
 		if name, size, ok := takeFontOperand(p); ok {
@@ -192,18 +228,24 @@ func (m *contentMachine) eval(op string, p []cTok) {
 		}
 	case "TL":
 		if n, ok := takeOneNum(p); ok {
-			m.leading = n
+			m.text.leading = n
 		}
 	case "Tc":
 		if n, ok := takeOneNum(p); ok {
-			m.charSpace = n
+			m.text.charSpace = n
 		}
 	case "Tw":
 		if n, ok := takeOneNum(p); ok {
-			m.wordSpace = n
+			m.text.wordSpace = n
 		}
-	case "Tz", "Ts", "Th":
-		// 무시
+	case "Tz":
+		if n, ok := takeOneNum(p); ok && n > 0 {
+			m.text.stretch = n/100 - 1
+		}
+	case "Ts":
+		if n, ok := takeOneNum(p); ok {
+			m.text.rise = n
+		}
 	case "T*":
 		m.nextLine()
 	case "BT":
@@ -214,105 +256,182 @@ func (m *contentMachine) eval(op string, p []cTok) {
 }
 
 func (m *contentMachine) setFont(name string, size float64) {
-	m.fontSize = size
-	m.font = m.loadFont(name)
+	m.text.fontSize = size
+	m.text.font = m.loadFont(name)
 }
 
 func (m *contentMachine) loadFont(name string) *fontInfo {
-	if m.fonts != nil {
-		if cached, ok := m.fonts[name]; ok {
-			return cached
-		}
-	} else {
+	if cached, ok := m.fonts[name]; ok {
+		return cached
+	}
+	if m.fonts == nil {
 		m.fonts = map[string]*fontInfo{}
 	}
-	fi := &fontInfo{firstChar: 0}
-	fonts, ok := pageResourceRef(m.d, m.page, "Font")
-	if !ok {
-		m.fonts[name] = fi
-		return fi
-	}
-	fd, err := resolveDict(m.d, fonts)
-	if err != nil {
-		m.fonts[name] = fi
-		return fi
-	}
-	fontVal, ok := fd[name]
-	if !ok {
-		m.fonts[name] = fi
-		return fi
-	}
-	fontDict, err := resolveDict(m.d, fontVal)
-	if err != nil {
-		m.fonts[name] = fi
-		return fi
-	}
-	if tu, ok := fontDict["ToUnicode"]; ok {
-		if ref, isRef := tu.(Ref); isRef && m.d.cmaps != nil {
-			if cm, hit := m.d.cmaps[ref.Num]; hit {
-				fi.toUnicode = cm
-			} else if data, err := m.d.streamBytes(tu); err == nil {
-				cm := parseToUnicode(data)
-				m.d.cmaps[ref.Num] = cm
-				fi.toUnicode = cm
-			}
-		} else if data, err := m.d.streamBytes(tu); err == nil {
-			fi.toUnicode = parseToUnicode(data)
-		}
-	}
-	if fc, ok := fontDict["FirstChar"].(float64); ok {
-		fi.firstChar = int(fc)
-	}
-	if widths, ok := fontDict["Widths"].([]interface{}); ok {
-		for _, w := range widths {
-			if f, ok := w.(float64); ok {
-				fi.widths = append(fi.widths, f)
-			}
+	fi := newFontInfo()
+	if fonts, ok := pageResourceRef(m.d, m.page, "Font"); ok {
+		if fd, err := resolveDict(m.d, fonts); err == nil {
+			fi = m.d.loadFont(fd, name)
 		}
 	}
 	m.fonts[name] = fi
 	return fi
 }
 
+// loadFont 는 글꼴 자원 사전의 name 을 읽는다. 여러 쪽이 함께 쓰는 글꼴은 한 번만 푼다.
+func (d *Document) loadFont(fonts Dict, name string) *fontInfo {
+	ref, shared := fonts[name].(Ref)
+	if fi, ok := d.fonts[ref.Num]; shared && ok {
+		return fi
+	}
+	dict, err := resolveDict(d, fonts[name])
+	if err != nil {
+		return newFontInfo()
+	}
+	fi := d.readFont(dict)
+	if shared && d.fonts != nil {
+		d.fonts[ref.Num] = fi
+	}
+	return fi
+}
+
+// drawForm 은 Form XObject 의 콘텐츠를 실행한다. 그림 XObject 는 건너뛴다.
+func (m *contentMachine) drawForm(name string) {
+	if m.d == nil || m.formDepth >= maxFormDepth || m.forms >= maxPageForms {
+		return
+	}
+	res, ok := pageResourceRef(m.d, m.page, "XObject")
+	if !ok {
+		return
+	}
+	xobjects, err := resolveDict(m.d, res)
+	if err != nil {
+		return
+	}
+	obj, err := m.d.resolveRef(xobjects[name])
+	if err != nil {
+		return
+	}
+	form, ok := obj.(*Stream)
+	if !ok {
+		return
+	}
+	if subtype, _ := resolveName(m.d, form.Dict["Subtype"]); subtype != "Form" {
+		return
+	}
+	saved := *m
+	m.formDepth++
+	m.forms++
+	m.stack = nil
+	if matrix := m.d.numbers(form.Dict, "Matrix"); len(matrix) == 6 {
+		m.ctm = mulMatrix([6]float64(matrix), m.ctm)
+	}
+	if _, ok := form.Dict["Resources"]; ok {
+		// Resources 가 없는 폼은 쪽의 자원을 쓴다.
+		m.page, m.fonts = Dict{"Resources": form.Dict["Resources"]}, nil
+	}
+	m.process(tokenizeContent(form.Data))
+	m.page, m.fonts, m.stack = saved.page, saved.fonts, saved.stack
+	m.ctm, m.text, m.formDepth = saved.ctm, saved.text, saved.formDepth
+	m.Tm, m.lineMatrix = saved.Tm, saved.lineMatrix
+}
+
 func (m *contentMachine) showArray(arr []cTok) {
 	for _, t := range arr {
 		if t.typ == 1 {
-			m.Tm[4] += -t.num / 1000 * m.fontSize
+			m.advance(-t.num / 1000 * m.text.fontSize * (1 + m.text.stretch))
 		} else if t.typ == 2 {
 			m.showString(t.str)
 		}
 	}
 }
 
-func (m *contentMachine) showString(bs []byte) {
-	text := m.decode(bs)
-	sz := m.fontSize
-	var w float64
-	if m.font != nil && len(m.font.widths) > 0 {
-		for i := 0; i < len(bs); i++ {
-			w += m.font.width(int32(bs[i]), sz)
-		}
-	} else {
-		w = float64(len(bs)) * sz * 0.5
-	}
-	if strings.TrimSpace(text) != "" {
-		ux := m.Tm[4]*m.ctm[0] + m.Tm[5]*m.ctm[2] + m.ctm[4]
-		uy := m.Tm[4]*m.ctm[1] + m.Tm[5]*m.ctm[3] + m.ctm[5]
-		effSz := math.Abs(sz) * math.Hypot(m.ctm[2], m.ctm[3])
-		if effSz == 0 {
-			effSz = math.Abs(sz)
-		}
-		m.runs = append(m.runs, TextRun{Text: text, X: ux, Y: uy, Size: effSz})
-	}
-	spaces := float64(bytes.Count(bs, []byte{' '}))
-	m.Tm[4] += w + m.charSpace + m.wordSpace*spaces
+// advance 는 글자 위치를 글자 공간에서 tx 만큼 옮긴다.
+func (m *contentMachine) advance(tx float64) {
+	m.Tm[4] += tx * m.Tm[0]
+	m.Tm[5] += tx * m.Tm[1]
 }
 
-func (m *contentMachine) decode(bs []byte) string {
-	if m.font != nil {
-		return m.font.toUnicode.decode(bs)
+// wideGap 은 한 문자열 안의 공백이 이 배수(글자 크기 기준)보다 넓으면 런을 나누는 폭이다.
+// 공백을 여러 개 넣어 칸을 맞춘 글에서 칸의 위치를 살린다.
+const wideGap = 0.9
+
+func (m *contentMachine) showString(bs []byte) {
+	ts := m.text
+	stretch := 1 + ts.stretch
+	em := 1.0
+	if ts.font != nil {
+		em = ts.font.em
 	}
-	return unicodeCMap{}.decode(bs)
+	mat := mulMatrix(m.Tm, m.ctm)
+	size := math.Abs(ts.fontSize*em) * math.Hypot(mat[2], mat[3])
+	if size == 0 {
+		size = math.Abs(ts.fontSize * em)
+	}
+	dir := direction(mat)
+	var run TextRun
+	var text strings.Builder
+	blanks := 0
+	flush := func() {
+		if run.Text = text.String(); strings.TrimSpace(run.Text) != "" {
+			m.runs = append(m.runs, run)
+		}
+		text.Reset()
+	}
+	for _, g := range ts.font.glyphs(bs) {
+		x, y := m.origin(ts.rise)
+		m.advance(g.width * ts.fontSize * stretch)
+		end, _ := m.origin(ts.rise)
+		blank := strings.TrimSpace(g.text) == ""
+		if g.unknown {
+			m.unknown++
+		}
+		if !blank || g.unknown {
+			m.glyphs++
+		}
+		if !blank {
+			m.turned[dir]++
+			if blanks > 0 && text.Len() > 0 && x-run.End > wideGap*size {
+				flush()
+				blanks = 0
+			}
+			if text.Len() == 0 {
+				run = TextRun{X: x, Y: y, Size: size, Bold: ts.font != nil && ts.font.bold}
+			}
+			for ; blanks > 0 && text.Len() > 0; blanks-- {
+				text.WriteByte(' ')
+			}
+			blanks = 0
+			text.WriteString(g.text)
+			run.End = end
+		} else if g.text != "" {
+			blanks++
+		}
+		space := ts.charSpace
+		if g.wordSpace {
+			space += ts.wordSpace
+		}
+		m.advance(space * stretch)
+	}
+	flush()
+}
+
+// origin 은 지금 글자 위치를 쪽 좌표로 바꾼다.
+func (m *contentMachine) origin(rise float64) (float64, float64) {
+	x, y := m.Tm[4]+rise*m.Tm[2], m.Tm[5]+rise*m.Tm[3]
+	return x*m.ctm[0] + y*m.ctm[2] + m.ctm[4], x*m.ctm[1] + y*m.ctm[3] + m.ctm[5]
+}
+
+// direction 은 글자가 나아가는 방향을 90도 단위로 돌려준다(0 오른쪽, 1 위, 2 왼쪽, 3 아래).
+func direction(mat [6]float64) int {
+	switch a, b := mat[0], mat[1]; {
+	case math.Abs(a) >= math.Abs(b) && a >= 0:
+		return 0
+	case math.Abs(a) >= math.Abs(b):
+		return 2
+	case b > 0:
+		return 1
+	}
+	return 3
 }
 
 func (m *contentMachine) translateLine(tx, ty float64) {
@@ -339,17 +458,20 @@ func dedupeFakeBoldRuns(runs []TextRun) []TextRun {
 		return runs
 	}
 	kept := make([]TextRun, 0, len(runs))
+	seen := make(map[string][]int, len(runs)) // 글마다 kept 의 자리
 	for _, r := range runs {
 		tol := math.Max(1.0, math.Abs(r.Size)*0.3)
+		tolX := tol
+		if r.End > r.X {
+			// 좁은 글자가 이어지면(ll) 다음 글자까지 거리가 짧다.
+			tolX = math.Min(tol, (r.End-r.X)/2)
+		}
 		dup := false
-		for i := len(kept) - 1; i >= 0; i-- {
-			k := kept[i]
-			if k.Text == r.Text && math.Abs(r.X-k.X) <= tol && math.Abs(r.Y-k.Y) <= tol {
-				dup = true
-				break
-			}
+		for _, i := range seen[r.Text] {
+			dup = dup || math.Abs(r.X-kept[i].X) <= tolX && math.Abs(r.Y-kept[i].Y) <= tol
 		}
 		if !dup {
+			seen[r.Text] = append(seen[r.Text], len(kept))
 			kept = append(kept, r)
 		}
 	}
@@ -363,18 +485,7 @@ func (m *contentMachine) setMatrix(n [6]float64) {
 
 func (m *contentMachine) nextLine() {
 	m.Tm = m.lineMatrix
-	m.translateLine(0, -m.leading)
-}
-
-// fontInfo.width 는 코드 1000단위 폭을 사용자 폭으로 바꾼다.
-func (fi *fontInfo) width(code int32, size float64) float64 {
-	if fi != nil && len(fi.widths) > 0 {
-		idx := int(code) - fi.firstChar
-		if idx >= 0 && idx < len(fi.widths) {
-			return fi.widths[idx] / 1000 * size
-		}
-	}
-	return size * 0.5
+	m.translateLine(0, -m.text.leading)
 }
 
 // --- 피연산자 추출 헬퍼 ---
@@ -450,7 +561,8 @@ func takeFontOperand(p []cTok) (string, float64, bool) {
 
 // pageResourceRef 는 페이지(또는 부모 체인)의 Resources에서 자원 참조를 찾는다.
 func pageResourceRef(d *Document, page Dict, key string) (interface{}, bool) {
-	for p := page; p != nil; {
+	p := page
+	for range maxPageTreeDepth {
 		if res, ok := p["Resources"]; ok {
 			if rd, err := resolveDict(d, res); err == nil {
 				if v, ok := rd[key]; ok {
@@ -469,6 +581,16 @@ func pageResourceRef(d *Document, page Dict, key string) (interface{}, bool) {
 		p = nd
 	}
 	return nil, false
+}
+
+// array 는 값(참조 포함)을 배열로 해석한다.
+func (d *Document) array(v interface{}) (arr []interface{}, ok bool) {
+	o, err := d.resolveRef(v)
+	if err != nil {
+		return arr, false
+	}
+	arr, ok = o.([]interface{})
+	return arr, ok
 }
 
 // streamBytes 는 값(참조 포함)을 스트림으로 해석해 디코딩된 데이터를 반환한다.
@@ -494,22 +616,29 @@ func (d *Document) Pages() ([]Dict, error) {
 		return nil, err
 	}
 	var pages []Dict
-	if err := d.collectPages(kids, &pages); err != nil {
+	if err := d.collectPages(kids, &pages, map[uint64]bool{}); err != nil {
 		return nil, err
 	}
 	return pages, nil
 }
 
-func (d *Document) collectPages(node Dict, out *[]Dict) error {
+// collectPages 는 쪽 트리를 차례로 모은다. seen 은 이미 지난 노드라 순환하면 건너뛴다.
+func (d *Document) collectPages(node Dict, out *[]Dict, seen map[uint64]bool) error {
 	typ, _ := resolveName(d, node["Type"])
-	kids, _ := node["Kids"].([]interface{})
+	kids, _ := d.array(node["Kids"])
 	if typ == "Pages" || (typ == "" && kids != nil) {
 		for _, k := range kids {
+			if ref, ok := k.(Ref); ok {
+				if seen[ref.Num] {
+					continue
+				}
+				seen[ref.Num] = true
+			}
 			child, err := resolveDict(d, k)
 			if err != nil {
 				return err
 			}
-			if err := d.collectPages(child, out); err != nil {
+			if err := d.collectPages(child, out, seen); err != nil {
 				return err
 			}
 		}
@@ -519,26 +648,94 @@ func (d *Document) collectPages(node Dict, out *[]Dict) error {
 	return nil
 }
 
+// pageText 는 한 쪽에서 읽은 글이다.
+type pageText struct {
+	runs  []TextRun
+	rules pageRules
+	// glyphs 는 보이는 글자 수, unknown 은 그 가운데 글꼴 정보로 풀지 못한 수다.
+	glyphs, unknown int
+}
+
+// quarterTurns 는 글자가 0, 90, 180, 270도로 누운 쪽을 바로 세우는 행렬이다.
+var quarterTurns = [4][6]float64{{1, 0, 0, 1, 0, 0}, {0, -1, 1, 0, 0, 0}, {-1, 0, 0, -1, 0, 0}, {0, 1, -1, 0, 0, 0}}
+
 // pageRuns 는 페이지의 콘텐츠 스트림(들)을 실행해 텍스트 런을 반환한다.
-func (d *Document) pageRuns(page Dict) ([]TextRun, error) {
-	var runs []TextRun
-	contents, ok := page["Contents"]
-	if !ok {
-		return runs, nil
+// 글자 대부분이 돌아가 있으면 바로 읽히는 방향으로 좌표를 돌린다.
+func (d *Document) pageRuns(page Dict) pageText {
+	toks := tokenizeContent(d.pageContent(page))
+	m := &contentMachine{d: d, page: page, ctm: quarterTurns[0]}
+	m.process(toks)
+	turn := quarterTurns[0]
+	for dir, n := range m.turned {
+		if dir > 0 && n > m.glyphs/2 {
+			turn = quarterTurns[dir]
+			m = &contentMachine{d: d, page: page, ctm: turn}
+			m.process(toks)
+			break
+		}
 	}
-	m := &contentMachine{
-		d:    d,
-		page: page,
-		ctm:  [6]float64{1, 0, 0, 1, 0, 0},
+	m.runs = d.visibleRuns(page, m.runs, turn)
+	return pageText{runs: dedupeFakeBoldRuns(m.runs), rules: m.rules, glyphs: m.glyphs, unknown: m.unknown}
+}
+
+// maxPageTreeDepth 는 상위 쪽 노드를 거슬러 올라가는 한도다(순환 보호).
+const maxPageTreeDepth = 32
+
+// inheritedNumbers 는 쪽에 없으면 상위 노드에서 물려받는 숫자 배열이다.
+func (d *Document) inheritedNumbers(page Dict, key string) []float64 {
+	for range maxPageTreeDepth {
+		if _, ok := page[key]; ok {
+			return d.numbers(page, key)
+		}
+		parent, err := resolveDict(d, page["Parent"])
+		if err != nil {
+			break
+		}
+		page = parent
 	}
-	if arr, ok := contents.([]interface{}); ok {
-		for _, c := range arr {
-			if data, err := d.streamBytes(c); err == nil {
-				m.process(tokenizeContent(data))
+	return []float64{}
+}
+
+// visibleRuns 는 쪽의 보이는 자리(CropBox, 없으면 MediaBox) 밖에 있는 글을 뺀다.
+// 펼친 책을 반으로 나눈 PDF 는 옆 쪽의 글이 이 자리 밖에 그대로 남아 있다.
+func (d *Document) visibleRuns(page Dict, runs []TextRun, turn [6]float64) []TextRun {
+	for _, key := range []string{"CropBox", "MediaBox"} {
+		box := d.inheritedNumbers(page, key)
+		if len(box) != 4 || box[0] == box[2] || box[1] == box[3] {
+			continue
+		}
+		a := mulMatrix([6]float64{1, 0, 0, 1, box[0], box[1]}, turn)
+		b := mulMatrix([6]float64{1, 0, 0, 1, box[2], box[3]}, turn)
+		left, right := math.Min(a[4], b[4]), math.Max(a[4], b[4])
+		bottom, top := math.Min(a[5], b[5]), math.Max(a[5], b[5])
+		visible := make([]TextRun, 0, len(runs))
+		for _, r := range runs {
+			if x := (r.X + textRunEnd(r)) / 2; x >= left && x <= right && r.Y+r.Size >= bottom && r.Y <= top {
+				visible = append(visible, r)
 			}
 		}
-	} else if data, err := d.streamBytes(contents); err == nil {
-		m.process(tokenizeContent(data))
+		return visible
 	}
-	return dedupeFakeBoldRuns(m.runs), nil
+	return runs
+}
+
+// pageContent 는 쪽의 콘텐츠 스트림을 이어 붙인다. 연산자와 피연산자가 스트림
+// 경계에 걸쳐 있을 수 있어 하나로 읽는다.
+func (d *Document) pageContent(page Dict) []byte {
+	parts, ok := d.array(page["Contents"])
+	if !ok {
+		data, err := d.streamBytes(page["Contents"])
+		if err != nil {
+			return []byte{}
+		}
+		return data
+	}
+	var buf bytes.Buffer
+	for _, c := range parts {
+		if data, err := d.streamBytes(c); err == nil {
+			buf.Write(data)
+			buf.WriteByte('\n')
+		}
+	}
+	return buf.Bytes()
 }

@@ -14,7 +14,7 @@ const (
 // Cell is one sheet cell value, plus the raw piece that lets the renderer
 // decide how to display it (date vs. number vs. string).
 type Cell struct {
-	Col   int
+	Col   int    // 0-based column
 	Text  string // display text (already formatted)
 	Type  CellType
 	Style int // index into the workbook's cellXfs once styles are parsed

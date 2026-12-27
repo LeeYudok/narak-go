@@ -86,12 +86,11 @@ func parseSectionBlocks(zf *zip.File) ([]Block, error) {
 		switch se.Name.Local {
 		case "tbl":
 			idx++
-			sh, err := parseTable(dec, sec, idx)
+			sh, cp, err := parseTable(dec, sec, idx)
 			if err != nil {
 				return nil, fmt.Errorf(`table %d: %w`, idx, err)
 			}
-			s := sh
-			out = append(out, Block{Sheet: &s})
+			out = appendTable(out, sh, cp)
 		case "p":
 			b, err := bodyParagraphBlocks(dec, sec, &idx)
 			if err != nil {
@@ -101,6 +100,17 @@ func parseSectionBlocks(zf *zip.File) ([]Block, error) {
 		}
 	}
 	return out, nil
+}
+
+// appendTable appends a table block with its caption on the side it reads.
+func appendTable(blocks []Block, sh model.Sheet, c caption) []Block {
+	if c.text == "" {
+		return append(blocks, Block{Sheet: &sh})
+	}
+	if c.before {
+		return append(blocks, Block{Paragraph: c.text}, Block{Sheet: &sh})
+	}
+	return append(blocks, Block{Sheet: &sh}, Block{Paragraph: c.text})
 }
 
 // bodyParagraphBlocks consumes one body-level <p> subtree (from just after
@@ -140,12 +150,11 @@ func bodyParagraphBlocks(dec *xml.Decoder, sec string, tableIdx *int) ([]Block, 
 			case "tbl":
 				flush()
 				*tableIdx++
-				sh, err := parseTable(dec, sec, *tableIdx)
+				sh, cp, err := parseTable(dec, sec, *tableIdx)
 				if err != nil {
 					return nil, fmt.Errorf(`table %d: %w`, *tableIdx, err)
 				}
-				s := sh
-				blocks = append(blocks, Block{Sheet: &s})
+				blocks = appendTable(blocks, sh, cp)
 			case "equation":
 				eqDepth++
 			case "script":
