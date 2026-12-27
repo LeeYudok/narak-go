@@ -441,20 +441,29 @@ func convertArchive(full, logPath, rel string, opts convertOpts) error {
 // convertFile converts one document and runs the -i, -m, -manifest and -F
 // steps on it. It returns the converter's report and the final output path.
 func convertFile(full, rel string, opts convertOpts) (markdown.Report, string, error) {
-	rep, err := markdown.ConvertFileWithOutput(full, opts.outDir, func(mdPath string) (string, error) {
+	rep, err := markdown.ConvertFileWithOutput(full, opts.outDir, func(mdPath string) error {
+		return attachContent(mdPath, full, opts)
+	}, func(mdPath string) (string, error) {
 		if err := prepareOutput(mdPath, full, rel, opts); err != nil {
 			return "", err
 		}
 		return formattedOutPath(mdPath, opts.format), nil
 	})
 	if err != nil {
+		if !opts.images && errors.Is(err, markdown.ErrEmptyOutput) {
+			if n := countImages(full); n > 0 {
+				err = fmt.Errorf("%w (글 없이 그림만 %d개 있습니다. -i 로 추출하세요)", err, n)
+			}
+		}
 		return rep, "", fmt.Errorf("convert %s: %w", full, err)
 	}
 	mdPath := docir.MarkdownOutPath(full, opts.outDir)
 	return rep, formattedOutPath(mdPath, opts.format), nil
 }
 
-func prepareOutput(mdPath, full, rel string, opts convertOpts) error {
+// attachContent adds what the converter leaves out of the staged Markdown: the
+// OCR text of a scanned PDF and, with -i, the embedded images.
+func attachContent(mdPath, full string, opts convertOpts) error {
 	if opts.ocrCfg.URL != "" && opts.ocrCfg.Model != "" {
 		if err := ocrScannedPDF(mdPath, full, opts.ocrCfg); err != nil {
 			return err
@@ -463,10 +472,26 @@ func prepareOutput(mdPath, full, rel string, opts convertOpts) error {
 	if opts.images {
 		stageOpts := opts
 		stageOpts.outDir = filepath.Dir(mdPath)
-		if err := appendImages(mdPath, full, stageOpts); err != nil {
-			return err
-		}
+		return appendImages(mdPath, full, stageOpts)
 	}
+	return nil
+}
+
+// countImages returns how many images -i would extract from the file at path.
+func countImages(path string) int {
+	tmp, err := os.MkdirTemp("", "nk-images-*")
+	if err != nil {
+		return 0
+	}
+	defer os.RemoveAll(tmp)
+	imgs, err := imgocr.ExtractImages(path, tmp)
+	if err != nil {
+		return 0
+	}
+	return len(imgs)
+}
+
+func prepareOutput(mdPath, full, rel string, opts convertOpts) error {
 	if opts.frontmatter || opts.manifest != "" {
 		meta, err := buildDocMeta(full, rel, mdPath, opts.rules)
 		if err != nil {
