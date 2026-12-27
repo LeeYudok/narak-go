@@ -74,9 +74,10 @@ func TestOpenWorkbook(t *testing.T) {
 		switch sh.Name {
 		case "실적":
 			wantRows := []model.Row{
-				{{Col: 1, Text: "분기 실적", Type: model.TypeString}, {Col: 3, Text: "0", Type: model.TypeString}},
-				{{Col: 1, Text: "12.5%", Type: model.TypeNumber, Style: 1}, {Col: 2, Text: "2024-01-01", Type: model.TypeNumber, Style: 2},
-					{Col: 3, Text: "1", Type: model.TypeBool}, {Col: 4, Text: "#DIV/0!", Type: model.TypeError}},
+				{{Col: 0, Text: "분기 실적", Type: model.TypeString}, {Col: 2, Text: "0", Type: model.TypeString}},
+				nil,
+				{{Col: 0, Text: "12.5%", Type: model.TypeNumber, Style: 1}, {Col: 1, Text: "2024-01-01", Type: model.TypeNumber, Style: 2},
+					{Col: 2, Text: "1", Type: model.TypeBool}, {Col: 3, Text: "#DIV/0!", Type: model.TypeError}},
 			}
 			if !reflect.DeepEqual(sh.Rows, wantRows) {
 				t.Errorf("rows = %#v, want %#v", sh.Rows, wantRows)
@@ -105,7 +106,7 @@ func TestOpenMinimalWorkbook(t *testing.T) {
 	if len(wb.Sheets) != 1 || wb.Sheets[0].Name != "sheet9" {
 		t.Fatalf("workbook without optional parts = %+v", wb)
 	}
-	want := []model.Row{{{Col: 2, Text: "12.5", Type: model.TypeNumber}}}
+	want := []model.Row{{{Col: 1, Text: "12.5", Type: model.TypeNumber}}}
 	if got := wb.Sheets[0].Rows; !reflect.DeepEqual(got, want) {
 		t.Errorf("rows = %v, want %v", got, want)
 	}
@@ -133,5 +134,63 @@ func TestOpenRejectsMissingWorksheet(t *testing.T) {
 	})
 	if _, err := Open(path); !errors.Is(err, ErrMissingWorksheet) {
 		t.Fatalf("error = %v, want ErrMissingWorksheet", err)
+	}
+}
+
+// r 은 row 와 c 의 선택 속성이다. 없으면 앞 행·앞 셀의 다음 자리에 두고,
+// 건너뛴 행은 채워서 병합 범위와 행 번호를 맞춘다.
+func TestPAE_XLSX_CellPosition_Spec(t *testing.T) {
+	str := func(col int, text string) model.Cell {
+		return model.Cell{Col: col, Text: text, Type: model.TypeString}
+	}
+	cases := []struct {
+		name, sheet string
+		want        []model.Row
+		merges      int
+	}{
+		{
+			name: "no references",
+			sheet: `<row><c t="str"><v>a</v></c><c t="str"><v>b</v></c></row>` +
+				`<row><c t="str"><v>c</v></c><c t="str"><v>d</v></c></row>`,
+			want: []model.Row{{str(0, "a"), str(1, "b")}, {str(0, "c"), str(1, "d")}},
+		},
+		{
+			name: "missing reference follows the previous cell and row",
+			sheet: `<row r="2"><c r="C2" t="str"><v>a</v></c><c t="str"><v>b</v></c></row>` +
+				`<row><c t="str"><v>c</v></c></row>`,
+			want: []model.Row{nil, {str(2, "a"), str(3, "b")}, {str(0, "c")}},
+		},
+		{
+			name: "merge below an omitted row",
+			sheet: `<row r="1"><c r="A1" t="str"><v>a</v></c></row>` +
+				`<row r="3"><c r="A3" t="str"><v>b</v></c></row></sheetData>` +
+				`<mergeCells><mergeCell ref="A3:B3"/></mergeCells><sheetData>`,
+			want:   []model.Row{{str(0, "a")}, nil, {str(0, "b")}},
+			merges: 1,
+		},
+		{
+			name: "sheet too large to fill",
+			sheet: `<row r="1"><c r="XFD1" t="str"><v>a</v></c></row>` +
+				`<row r="1048576"><c r="A1048576" t="str"><v>b</v></c></row></sheetData>` +
+				`<mergeCells><mergeCell ref="A3:B3"/></mergeCells><sheetData>`,
+			want: []model.Row{{str(16383, "a")}, {str(0, "b")}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wb, err := Open(writeWorkbookParts(t, map[string]string{
+				"xl/worksheets/sheet1.xml": "<worksheet><sheetData>" + tc.sheet + "</sheetData></worksheet>",
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh := wb.Sheets[0]
+			if !reflect.DeepEqual(sh.Rows, tc.want) {
+				t.Errorf("rows = %v, want %v", sh.Rows, tc.want)
+			}
+			if len(sh.Merges) != tc.merges {
+				t.Errorf("merges = %v, want %d", sh.Merges, tc.merges)
+			}
+		})
 	}
 }

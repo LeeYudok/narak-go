@@ -116,3 +116,16 @@ func TestSheetFromGridCarriesMerges(t *testing.T) {
 		t.Errorf("sheet.Merges = %+v, want (0,0)-(0,1) and (0,2)-(1,2)", sh.Merges)
 	}
 }
+
+// 병합 범위는 원래 행 번호를 쓰므로 빈 행도 자리를 지켜야 한다.
+func TestPAE_HWP_BlankRowKeepsMergePosition_Spec(t *testing.T) {
+	grid, merges := tableToGrid(&Table{Rows: 3, Cols: 2, Cells: []*Cell{
+		mergedCell(0, 0, 1, 1, "구분"),
+		mergedCell(1, 0, 1, 2),
+		mergedCell(2, 0, 1, 2, "합계"),
+	}})
+	sh := sheetFromGrid("t1", grid, merges)
+	if len(sh.Rows) != 3 || len(sh.Rows[1]) != 0 || len(sh.Rows[2]) != 1 || sh.Rows[2][0].Text != "합계" {
+		t.Errorf("rows = %v", sh.Rows)
+	}
+}

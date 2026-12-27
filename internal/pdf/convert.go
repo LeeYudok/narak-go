@@ -44,6 +44,22 @@ func ConvertFileReport(path, outDir string) (Report, error) {
 	return rep, err
 }
 
+// warning 은 쪽의 글자를 스무 자에 하나 넘게 풀지 못했을 때 알릴 말이다.
+func (t pageText) warning(page int) string {
+	if t.unknown*20 <= t.glyphs {
+		return ""
+	}
+	return fmt.Sprintf("pdf: page %d: %d of %d characters could not be decoded", page, t.unknown, t.glyphs)
+}
+
+func (d *Document) pageTexts(pages []Dict) []pageText {
+	texts := make([]pageText, len(pages))
+	for i, page := range pages {
+		texts[i] = d.pageRuns(page)
+	}
+	return texts
+}
+
 // writeMarkdown 은 doc 의 페이지를 순서대로 f 에 쓴다. 페이지 내 이미지는
 // out 옆에 PNG/JPG 로 저장하고, 건너뛴 이미지는 rep 에 경고로 남긴다.
 func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) error {
@@ -60,15 +76,12 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	imgCounter := 0
 	pageMDs := make([]string, len(pages))
-	hasRuns := make([]bool, len(pages))
-	for i, page := range pages {
-		runs, err := doc.pageRuns(page)
-		if err != nil {
-			return err
-		}
-		if len(runs) > 0 {
-			hasRuns[i] = true
-			pageMDs[i] = pageMarkdown(runs)
+	texts := doc.pageTexts(pages)
+	style := documentStyle(texts)
+	for i, text := range texts {
+		pageMDs[i] = text.markdown(style)
+		if w := text.warning(i + 1); w != "" {
+			rep.Warnings = append(rep.Warnings, w)
 		}
 	}
 	pageMDs, removed := stripRunningHeadersFooters(pageMDs)
@@ -83,7 +96,7 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 		if _, err := fmt.Fprintf(f, "<!-- Page %d -->\n\n", i+1); err != nil {
 			return err
 		}
-		if !hasRuns[i] {
+		if len(texts[i].runs) == 0 {
 			// image-only page: extract the embedded image(s) as PNG
 			saved, warnings := writePageImages(doc, page, i+1, dir, stem, &imgCounter)
 			rep.Warnings = append(rep.Warnings, warnings...)
@@ -143,21 +156,19 @@ func ConvertToMarkdown(path string) (string, error) {
 	if toc := formatOutlinesMarkdown(doc.Outlines()); toc != "" {
 		sb.WriteString(toc)
 	}
-	for i, page := range pages {
-		runs, err := doc.pageRuns(page)
-		if err != nil {
-			return "", err
-		}
+	texts := doc.pageTexts(pages)
+	style := documentStyle(texts)
+	for i, text := range texts {
 		if i > 0 {
 			sb.WriteString("\n")
 		}
 		fmt.Fprintf(&sb, "<!-- Page %d -->\n\n", i+1)
-		if len(runs) == 0 {
+		if len(text.runs) == 0 {
 			// 이미지만 가진 페이지: 텍스트 변환만으로는 이미지를 담을 수 없어 주석만 남긴다.
 			sb.WriteString("\n")
 			continue
 		}
-		md := pageMarkdown(runs)
+		md := text.markdown(style)
 		if md == "" {
 			sb.WriteString("\n")
 		} else {

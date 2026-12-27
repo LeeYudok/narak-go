@@ -60,12 +60,8 @@ func TestPAE_PDF_ObjectStream(t *testing.T) {
 	if err != nil || len(pages) != 1 {
 		t.Fatalf("Pages = (%d, %v)", len(pages), err)
 	}
-	runs, err := doc.pageRuns(pages[0])
-	if err != nil {
-		t.Fatalf("pageRuns failed: %v", err)
-	}
 	var sb strings.Builder
-	for _, r := range runs {
+	for _, r := range doc.pageRuns(pages[0]).runs {
 		sb.WriteString(r.Text)
 	}
 	if !strings.Contains(sb.String(), "Hello ObjStm") {
@@ -100,7 +96,7 @@ func TestPAE_PDF_SingleDecodeParmsPredictor12(t *testing.T) {
 }
 
 func TestPAE_PDF_FontAndCMapCache(t *testing.T) {
-	d := &Document{cmaps: map[uint64]unicodeCMap{}}
+	d := &Document{fonts: map[uint64]*fontInfo{}}
 	m := &contentMachine{d: d, page: Dict{}}
 	f1 := m.loadFont("F1")
 	f2 := m.loadFont("F1")

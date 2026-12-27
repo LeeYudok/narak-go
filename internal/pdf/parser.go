@@ -19,7 +19,7 @@ type Document struct {
 	xref   map[uint64]int64
 	objStm map[uint64]objStmRef
 	objs   map[uint64]interface{}
-	cmaps  map[uint64]unicodeCMap
+	fonts  map[uint64]*fontInfo
 }
 
 // Open 은 PDF 바이트를 파싱해 Document 를 만든다.
@@ -29,7 +29,7 @@ func Open(data []byte) (*Document, error) {
 		xref:   map[uint64]int64{},
 		objStm: map[uint64]objStmRef{},
 		objs:   map[uint64]interface{}{},
-		cmaps:  map[uint64]unicodeCMap{},
+		fonts:  map[uint64]*fontInfo{},
 	}
 	off, err := d.findStartXref()
 	if err != nil {

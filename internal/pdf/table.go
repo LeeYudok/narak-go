@@ -3,6 +3,7 @@ package pdf
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -16,57 +17,279 @@ type textLine struct {
 
 // cell 은 한 줄 안에서 공백/열 경계로 분리된 한 조각이다.
 type cell struct {
-	x          float64
-	text       string
-	tableBreak bool
+	x, end float64
+	text   string
 }
 
-// colGap 은 글자 폭을 뺀 뒤에도 열 경계로 볼 수 있는 최소 여백이다.
+// colGap 은 열 경계로 볼 수 있는 낱말 사이 최소 여백이다.
 const colGap = 12.0
 const colTolerance = 5.0
 
-// pageMarkdown 은 이웃한 줄에서 반복되는 열 경계를 찾아 표를 출력한다.
-func pageMarkdown(runs []TextRun) string {
-	lines := reorderTwoColumnLines(buildLines(runs))
-	rows := make([][]cell, len(lines))
-	starts := make([][]float64, len(lines))
-	headings := make([]bool, len(lines))
-	for i, line := range lines {
-		rows[i] = splitLine(line)
-		headings[i] = isHeading(joinCells(rows[i]))
-		if headings[i] {
+// lineCells 는 한 줄을 큰 여백에서 나눈 칸들이다.
+type lineCells []tableCell
+
+type tableCell struct {
+	x0, x1, y, size float64
+	words           []cell
+}
+
+func (c tableCell) text() string { return joinCells(c.words) }
+
+func (row lineCells) text() string {
+	parts := make([]string, 0, len(row))
+	for _, c := range row {
+		parts = append(parts, c.text())
+	}
+	return strings.Join(parts, " ")
+}
+
+// splitCells 는 줄을 칸으로 나눈다. 괘선 표를 뜻하는 런이 있는 줄은 나누지 않는다.
+func splitCells(ln textLine) lineCells {
+	return splitCellsAt(ln, func(size float64) float64 { return math.Max(colGap, size*1.2) })
+}
+
+// splitCellsAt 은 여백이 gap(글자 크기)보다 넓은 곳에서 줄을 나눈다.
+func splitCellsAt(ln textLine, gap func(size float64) float64) lineCells {
+	var out lineCells
+	for _, r := range ln.chunks {
+		if r.table != "" {
+			return lineCells{}
+		}
+	}
+	for _, c := range splitLine(ln) {
+		if len(out) == 0 || c.x-out[len(out)-1].x1 > gap(ln.size) {
+			out = append(out, tableCell{x0: c.x, y: ln.y, size: ln.size})
+		}
+		last := &out[len(out)-1]
+		last.words = append(last.words, c)
+		last.x1 = c.end
+	}
+	return out
+}
+
+// writeAlignedTable 은 rows 첫머리에서 열이 맞는 줄 묶음을 찾아 표로 쓰고 쓴 줄 수를
+// 돌려준다. 열은 맞지만 표가 아닌 묶음이면 쓰지 않고 줄 수와 false 를 돌려준다.
+func writeAlignedTable(sb *strings.Builder, rows []lineCells) (int, bool) {
+	n := alignedRows(rows)
+	if n < 2 {
+		return 0, false
+	}
+	rows = rows[:n]
+	cols := tableColumns(rows)
+	if len(cols) < 2 || isProseTable(rows, cols) || isContents(rows) || isShortProse(rows) {
+		return n, false
+	}
+	writeTable(sb, alignCells(rows, cols))
+	return n, true
+}
+
+// isShortProse 는 줄이 셋 이하이고 칸의 글이 긴지 본다. 나란히 놓인 짧은 글 상자다.
+func isShortProse(rows []lineCells) bool {
+	long, cells := 0, 0
+	for _, row := range rows {
+		for _, c := range row {
+			if textUnits(c.text()) > 16 {
+				long++
+			}
+			cells++
+		}
+	}
+	return len(rows) <= 3 && long*2 > cells
+}
+
+// isContents 는 줄마다 끝에 쪽 번호가 있는 차례인지 본다.
+func isContents(rows []lineCells) bool {
+	prev, entries := 0, 0
+	for _, row := range rows {
+		if len(row) == 1 {
+			continue // 두 줄에 걸친 제목
+		}
+		if len(row) != 2 || !hasWord(row[0].text()) {
+			return false
+		}
+		entries++
+		text := row[1].text()
+		if strings.Trim(text, "ivxlc") == "" {
 			continue
 		}
-		for _, c := range rows[i] {
-			if c.tableBreak {
-				starts[i] = append(starts[i], c.x)
-			}
+		n, err := strconv.Atoi(text)
+		if err != nil || n < prev {
+			return false
 		}
+		prev = n
 	}
+	return entries >= 3
+}
 
-	var sb strings.Builder
-	for i := 0; i < len(rows); {
-		end := i + 1
-		for end < len(rows) {
-			if shareTableBoundary(starts[end-1], starts[end]) {
-				end++
-				continue
+// alignCells 는 줄의 낱말을 열마다 모아 표의 행으로 만든다.
+func alignCells(rows []lineCells, cols []float64) [][]string {
+	var out [][]string
+	for i, row := range rows {
+		values := make([]string, len(cols))
+		for _, c := range row {
+			for _, w := range c.words {
+				k := columnOf(cols, w)
+				values[k] = strings.TrimSpace(values[k] + " " + w.text)
 			}
-			if end+1 >= len(rows) || headings[end] || !shareTableBoundary(starts[end-1], starts[end+1]) ||
-				!fitsInteriorColumns(rows[end], starts[end-1]) || !fitsInteriorColumns(rows[end], starts[end+1]) {
-				break
+		}
+		if i > 0 && continuesRow(rows[i-1], row, values) {
+			prev := out[len(out)-1]
+			for k, v := range values {
+				prev[k] = strings.TrimSpace(prev[k] + " " + v)
 			}
-			end += 2
+			continue
 		}
-		if end-i >= 2 {
-			cols := tableCols(rows[i:end], starts[i:end])
-			renderTable(&sb, rows[i:end], cols)
-		} else {
-			sb.WriteString(joinCells(rows[i]) + "\n")
-		}
-		i = end
+		out = append(out, values)
 	}
-	return sb.String()
+	return out
+}
+
+// continuesRow 는 줄이 바로 위 행의 칸에서 이어진 둘째 줄인지 본다. 첫 열이 비어 있고
+// 줄 간격이 글줄처럼 좁다.
+func continuesRow(prev, row lineCells, values []string) bool {
+	return values[0] == "" && prev[0].y-row[0].y <= 1.35*row[0].size
+}
+
+// alignedRows 는 첫 줄부터 열이 이어지는 줄 수다.
+func alignedRows(rows []lineCells) int {
+	if !isTableRow(rows[0]) {
+		return 0
+	}
+	last, n := 0, 1 // last 는 칸이 둘 이상인 마지막 줄, n 은 표에 넣을 줄 수다.
+	for i := 1; i < len(rows); i++ {
+		row := rows[i]
+		if len(row) == 0 || rows[i-1][0].y-row[0].y > 4*math.Max(row[0].size, rows[i-1][0].size) {
+			break
+		}
+		if isTableRow(row) && sharesGap(rows[last], row) {
+			last, n = i, i+1
+			continue
+		}
+		if isTableRow(row) || !fitsColumns(rows[last], row) {
+			break
+		}
+		if rows[i-1][0].y-row[0].y <= 1.35*row[0].size {
+			n = i + 1
+		}
+	}
+	if last == 0 {
+		return 0
+	}
+	return max(n, last+1)
+}
+
+// isTableRow 는 칸이 둘 이상인 줄인지 본다. 번호나 글머리표로 시작하는 두 칸은 목록이다.
+func isTableRow(row lineCells) bool {
+	return len(row) >= 2 && (len(row) > 2 || !isListMarker(row[0].text()))
+}
+
+// isListMarker 는 칸의 글이 목록 번호나 글머리표뿐인지 본다.
+func isListMarker(text string) bool {
+	return isHeading(text) && !strings.Contains(text, " ")
+}
+
+// sharesGap 은 두 줄에 함께 비어 있는 세로 띠가 있고 그 양쪽에 글이 있는지 본다.
+func sharesGap(a, b lineCells) bool {
+	for i := 1; i < len(a); i++ {
+		for j := 1; j < len(b); j++ {
+			if math.Min(a[i].x0, b[j].x0)-math.Max(a[i-1].x1, b[j-1].x1) >= colTolerance {
+				return true
+			}
+		}
+	}
+	// 첫 칸이 빈 줄은 위 줄의 둘째 칸부터 맞는지 본다.
+	return fitsColumns(a, b) || fitsColumns(b, a)
+}
+
+// fitsColumns 는 첫 칸이 빈 줄 row 의 칸이 above 의 안쪽 칸과 맞는지 본다.
+func fitsColumns(above, row lineCells) bool {
+	if row[0].x0 < above[0].x1 {
+		return false
+	}
+	for _, c := range row {
+		// 좁은 여백으로 붙은 칸은 낱말마다 맞춰 본다.
+		for _, w := range c.words {
+			hits := 0
+			for _, a := range above[1:] {
+				if w.x < a.x1+colTolerance && w.end > a.x0-colTolerance {
+					hits++
+				}
+			}
+			if hits != 1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// tableColumns 는 거의 모든 줄이 비워 둔 세로 띠를 경계로 열의 시작 자리를 정한다.
+func tableColumns(rows []lineCells) []float64 {
+	type edge struct {
+		x     float64
+		delta int
+	}
+	var edges []edge
+	n := 0
+	for _, row := range rows {
+		if len(row) < 2 {
+			continue
+		}
+		n++
+		for _, c := range row {
+			edges = append(edges, edge{c.x0, 1}, edge{c.x1, -1})
+		}
+	}
+	sort.SliceStable(edges, func(i, j int) bool {
+		if edges[i].x != edges[j].x {
+			return edges[i].x < edges[j].x
+		}
+		return edges[i].delta < edges[j].delta
+	})
+	allowed := n / 7 // 여러 열에 걸친 제목 줄은 일곱에 하나까지 넘어간다.
+	var cols []float64
+	depth, blankFrom := 0, math.Inf(-1)
+	for _, e := range edges {
+		before := depth
+		depth += e.delta
+		if before > allowed && depth <= allowed {
+			blankFrom = e.x
+		}
+		if before <= allowed && depth > allowed && e.x-blankFrom >= colTolerance {
+			cols = append(cols, e.x)
+		}
+	}
+	return cols
+}
+
+// columnOf 는 낱말의 가운데가 속한 열이다.
+func columnOf(cols []float64, w cell) int {
+	k := 0
+	for k+1 < len(cols) && cols[k+1]-colTolerance <= math.Max(w.x, math.Min((w.x+w.end)/2, w.x+colTolerance)) {
+		k++
+	}
+	return k
+}
+
+// isProseTable 은 열마다 긴 글이 줄지어 있어 표가 아니라 나란한 산문인지 본다.
+func isProseTable(rows []lineCells, cols []float64) bool {
+	if len(cols) != 2 {
+		return false
+	}
+	long, notes, side := 0, 0, 0
+	for _, row := range rows {
+		first, second := row[0].text(), row[len(row)-1].text()
+		switch {
+		case len(row) == 1 && columnOf(cols, row[0].words[0]) == 1:
+			side++ // 왼쪽이 빈 줄. 여백에 제목을 둔 본문이거나 각주의 이어지는 줄이다.
+		case len(row) == 2 && textUnits(second) >= 30 && strings.Trim(first, "0123456789*†‡") == "":
+			notes++
+		}
+		if len(row) == 2 && textUnits(row[0].text()) >= 30 && textUnits(row[1].text()) >= 30 {
+			long++
+		}
+	}
+	return long*2 > len(rows) || notes > 0 && notes+side == len(rows) || len(rows) >= 4 && side*2 > len(rows)
 }
 
 func isHeading(text string) bool {
@@ -87,94 +310,6 @@ func isHeading(text string) bool {
 		((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z'))
 }
 
-// fitsInteriorColumns 은 왼쪽 열이 비어 있는 줄이 이웃 행의 내부 열에 정렬되는지 본다.
-func fitsInteriorColumns(row []cell, starts []float64) bool {
-	if len(row) == 0 {
-		return false
-	}
-	column := 0
-	for _, c := range row {
-		for column < len(starts) && starts[column] < c.x-colTolerance {
-			column++
-		}
-		if column == len(starts) || starts[column] > c.x+colTolerance {
-			return false
-		}
-		column++
-	}
-	return true
-}
-
-// shareTableBoundary 는 두 줄에서 모두 큰 여백 뒤에 시작하는 열이 있는지 본다.
-func shareTableBoundary(a, b []float64) bool {
-	i, j := 0, 0
-	for i < len(a) && j < len(b) {
-		delta := a[i] - b[j]
-		if math.Abs(delta) <= colTolerance {
-			return true
-		}
-		if delta < 0 {
-			i++
-		} else {
-			j++
-		}
-	}
-	return false
-}
-
-// tableCols 는 표의 첫 열과 여러 행에서 반복되는 내부 경계를 모은다.
-func tableCols(rows [][]cell, starts [][]float64) []float64 {
-	left := rows[0][0].x
-	var xs []float64
-	for i, row := range rows {
-		left = math.Min(left, row[0].x)
-		xs = append(xs, starts[i]...)
-	}
-	sort.Float64s(xs)
-	cols := []float64{left}
-	for i := 0; i < len(xs); {
-		end := i + 1
-		for end < len(xs) && xs[end]-xs[i] <= colTolerance {
-			end++
-		}
-		// 한 행 안의 후보는 colGap 이상 떨어져 있으므로 이 묶음은 서로 다른 행을 센다.
-		if end-i >= 2 {
-			cols = append(cols, xs[i])
-		}
-		i = end
-	}
-	return cols
-}
-
-func renderTable(sb *strings.Builder, rows [][]cell, cols []float64) {
-	for i, row := range rows {
-		values := make([]strings.Builder, len(cols))
-		column := 0
-		for j, c := range row {
-			// 단어 여백은 유지하고, 셀 시작 위치에서만 열을 바꾼다.
-			if j == 0 || c.tableBreak {
-				for column+1 < len(cols) && c.x >= cols[column+1]-colTolerance {
-					column++
-				}
-			} else if column+1 < len(cols) && math.Abs(c.x-cols[column+1]) <= colTolerance {
-				column++
-			}
-			if values[column].Len() != 0 {
-				values[column].WriteByte(' ')
-			}
-			values[column].WriteString(c.text)
-		}
-		for j := range values {
-			sb.WriteByte('|')
-			sb.WriteString(strings.ReplaceAll(values[j].String(), "|", `\|`))
-		}
-		sb.WriteString("|\n")
-		if i == 0 {
-			sb.WriteString("|" + strings.Repeat("---|", len(cols)) + "\n")
-		}
-	}
-}
-
 func joinCells(cs []cell) string {
 	var parts []string
 	for _, c := range cs {
@@ -192,12 +327,14 @@ func buildLines(runs []TextRun) []textLine {
 		}
 		return sorted[i].X < sorted[j].X
 	})
-	var lines []textLine
+	lines := make([]textLine, 0, len(sorted))
 	for _, r := range sorted {
+		// 위에서 아래로 정렬했으므로 가까운 줄은 뒤쪽에 있다.
 		placed := false
-		for i := range lines {
+		for i := len(lines) - 1; i >= 0 && lines[i].y-r.Y <= 6; i-- {
 			if math.Abs(lines[i].y-r.Y) <= lineTol(lines[i].size) {
 				lines[i].chunks = append(lines[i].chunks, r)
+				lines[i].size = math.Max(lines[i].size, r.Size)
 				placed = true
 				break
 			}
@@ -206,47 +343,103 @@ func buildLines(runs []TextRun) []textLine {
 			lines = append(lines, textLine{y: r.Y, size: r.Size, chunks: []TextRun{r}})
 		}
 	}
+	lines = attachScripts(lines)
 	for i := range lines {
-		sort.SliceStable(lines[i].chunks, func(a, b int) bool {
-			return lines[i].chunks[a].X < lines[i].chunks[b].X
-		})
+		chunks := lines[i].chunks
+		sort.SliceStable(chunks, func(a, b int) bool { return chunks[a].X < chunks[b].X })
 	}
 	return lines
 }
 
-// splitLine 은 글자 폭을 뺀 여백으로 단어와 열 시작 후보를 구분한다.
-func splitLine(ln textLine) []cell {
-	chunks := ln.chunks
-	if len(chunks) == 0 {
-		return nil
-	}
-	var cells []cell
-	var word strings.Builder
-	first := cell{x: chunks[0].X}
-	word.WriteString(chunks[0].Text)
-	for i := 1; i < len(chunks); i++ {
-		prev, next := chunks[i-1], chunks[i]
-		gap := next.X - textRunEnd(prev)
-		size := math.Max(prev.Size, next.Size)
-		if gap > math.Max(2, size*0.25) {
-			first.text = strings.TrimSpace(word.String())
-			cells = append(cells, first)
-			word.Reset()
-			first = cell{x: next.X, tableBreak: gap > math.Max(colGap, size*1.2)}
+// attachScripts 는 작은 글자로만 된 줄(위 첨자, 아래 첨자)을 바로 옆 글자가 있는 줄에 붙인다.
+func attachScripts(lines []textLine) []textLine {
+	out := lines[:0:0]
+	for i, ln := range lines {
+		var rest []TextRun
+		for _, r := range ln.chunks {
+			host := -1
+			for _, k := range []int{i - 1, i + 1} {
+				if k >= 0 && k < len(lines) && isScriptOf(r, lines[k]) {
+					host = k
+				}
+			}
+			switch {
+			case host == i-1 && host >= 0 && len(out) > 0 && out[len(out)-1].y == lines[host].y:
+				out[len(out)-1].chunks = append(out[len(out)-1].chunks, r)
+			case host == i+1:
+				lines[host].chunks = append(lines[host].chunks, r)
+			default:
+				rest = append(rest, r)
+			}
 		}
-		word.WriteString(next.Text)
+		if len(rest) > 0 {
+			ln.chunks = rest
+			out = append(out, ln)
+		}
 	}
-	first.text = strings.TrimSpace(word.String())
-	return append(cells, first)
+	return out
 }
 
-// TextRun 에는 글꼴별 폭이 없으므로 한중일 문자는 1em, 나머지는 0.5em으로 추정한다.
+func isScriptOf(r TextRun, ln textLine) bool {
+	if r.Size > 0.8*ln.size || math.Abs(r.Y-ln.y) > 0.6*ln.size {
+		return false
+	}
+	for _, c := range ln.chunks {
+		near := 0.3 * c.Size
+		if c.Size > r.Size && (math.Abs(r.X-textRunEnd(c)) <= near || math.Abs(c.X-textRunEnd(r)) <= near) {
+			return true
+		}
+	}
+	return false
+}
+
+// wordGap 은 두 런 사이를 띄어쓰기로 볼 최소 여백이다. 폭을 추정한 런은 더 넓게 잡는다.
+func wordGap(prev TextRun, size float64) float64 {
+	if prev.End > prev.X {
+		return size * 0.13
+	}
+	return math.Max(2, size*0.25)
+}
+
+// splitLine 은 글자 폭을 뺀 여백으로 단어와 열 시작 후보를 구분한다.
+func splitLine(ln textLine) []cell {
+	cells := make([]cell, 0, len(ln.chunks))
+	for _, w := range lineWords(ln) {
+		cells = append(cells, cell{x: w.X, end: textRunEnd(w), text: strings.TrimSpace(w.Text)})
+	}
+	return cells
+}
+
+// lineWords 는 줄의 런을 붙은 것끼리 이어 낱말로 만든다.
+func lineWords(ln textLine) []TextRun {
+	var words []TextRun
+	for i, r := range ln.chunks {
+		if i > 0 {
+			prev := ln.chunks[i-1]
+			last := &words[len(words)-1]
+			if r.table == "" && prev.table == "" && r.X-textRunEnd(prev) <= wordGap(prev, math.Max(prev.Size, r.Size)) {
+				last.Text += r.Text
+				last.End = math.Max(textRunEnd(prev), textRunEnd(r))
+				last.Size = math.Max(last.Size, r.Size)
+				continue
+			}
+		}
+		r.End = textRunEnd(r)
+		words = append(words, r)
+	}
+	return words
+}
+
+// textRunEnd 는 런의 오른쪽 끝이다. 폭을 모르는 런은 한중일 문자는 1em, 나머지는 0.5em으로 추정한다.
 func textRunEnd(run TextRun) float64 {
+	if run.End > run.X {
+		return run.End
+	}
 	width := 0.0
 	for _, r := range run.Text {
 		switch {
 		case unicode.Is(unicode.Mn, r):
-		case unicode.In(r, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana):
+		case isWide(r):
 			width += 1
 		default:
 			width += 0.5
@@ -300,139 +493,6 @@ func isHeadingPrefix(text string) bool {
 		return unicode.IsSpace(rune(s[i]))
 	}
 	return true
-}
-
-// reorderTwoColumnLines detects a clear two-column prose page layout (wide
-// left and right prose columns separated by a consistent empty vertical
-// gutter) and reorders the two-column region so the left column is read
-// top-to-bottom followed by the right column. Narrow tabular layouts are left
-// untouched so table detection works normally.
-func reorderTwoColumnLines(lines []textLine) []textLine {
-	if len(lines) < 6 {
-		return lines
-	}
-	minX := math.Inf(1)
-	maxX := math.Inf(-1)
-	for _, ln := range lines {
-		for _, r := range ln.chunks {
-			if r.X < minX {
-				minX = r.X
-			}
-			if end := textRunEnd(r); end > maxX {
-				maxX = end
-			}
-		}
-	}
-	pageWidth := maxX - minX
-	if pageWidth < 280 {
-		return lines
-	}
-
-	// Candidate split positions near the middle 35%..65% of the page width.
-	bestSplit := 0.0
-	bestBoth := 0
-	const minGutter = 20.0
-	const minColSpan = 120.0
-
-	for frac := 0.38; frac <= 0.62; frac += 0.02 {
-		split := minX + pageWidth*frac
-		both := 0
-		crossings := 0
-		var leftSpans, rightSpans []float64
-		for _, ln := range lines {
-			lMin, lMax := math.Inf(1), math.Inf(-1)
-			rMin, rMax := math.Inf(1), math.Inf(-1)
-			crosses := false
-			for _, r := range ln.chunks {
-				start := r.X
-				end := textRunEnd(r)
-				if start < split && end > split {
-					crosses = true
-					break
-				}
-				if end <= split {
-					if start < lMin {
-						lMin = start
-					}
-					if end > lMax {
-						lMax = end
-					}
-				} else {
-					if start < rMin {
-						rMin = start
-					}
-					if end > rMax {
-						rMax = end
-					}
-				}
-			}
-			if crosses {
-				crossings++
-				continue
-			}
-			hasL := lMax > lMin
-			hasR := rMax > rMin
-			if hasL && hasR {
-				if rMin-lMax < minGutter {
-					crossings++
-					continue
-				}
-				both++
-				leftSpans = append(leftSpans, lMax-lMin)
-				rightSpans = append(rightSpans, rMax-rMin)
-			}
-		}
-		if both >= 4 && crossings <= len(lines)/3 && medianFloat(leftSpans) >= minColSpan && medianFloat(rightSpans) >= minColSpan {
-			if both > bestBoth {
-				bestBoth = both
-				bestSplit = split
-			}
-		}
-	}
-	if bestBoth < 4 {
-		return lines
-	}
-
-	var topFull, leftCol, rightCol, botFull []textLine
-	startedCols := false
-	for _, ln := range lines {
-		var lChunks, rChunks []TextRun
-		crosses := false
-		for _, r := range ln.chunks {
-			start := r.X
-			end := textRunEnd(r)
-			if start < bestSplit && end > bestSplit {
-				crosses = true
-				break
-			}
-			if end <= bestSplit {
-				lChunks = append(lChunks, r)
-			} else {
-				rChunks = append(rChunks, r)
-			}
-		}
-		if crosses {
-			if !startedCols {
-				topFull = append(topFull, ln)
-			} else {
-				botFull = append(botFull, ln)
-			}
-			continue
-		}
-		startedCols = true
-		if len(lChunks) > 0 {
-			leftCol = append(leftCol, textLine{y: ln.y, size: ln.size, chunks: lChunks})
-		}
-		if len(rChunks) > 0 {
-			rightCol = append(rightCol, textLine{y: ln.y, size: ln.size, chunks: rChunks})
-		}
-	}
-	out := make([]textLine, 0, len(topFull)+len(leftCol)+len(rightCol)+len(botFull))
-	out = append(out, topFull...)
-	out = append(out, leftCol...)
-	out = append(out, rightCol...)
-	out = append(out, botFull...)
-	return out
 }
 
 func medianFloat(vals []float64) float64 {

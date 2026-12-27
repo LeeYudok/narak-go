@@ -158,11 +158,7 @@ func extractText(t *testing.T, b []byte) string {
 	}
 	var sb strings.Builder
 	for _, p := range pages {
-		runs, err := pdoc.pageRuns(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, r := range runs {
+		for _, r := range pdoc.pageRuns(p).runs {
 			sb.WriteString(r.Text)
 			sb.WriteByte(' ')
 		}
