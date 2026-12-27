@@ -83,7 +83,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `-recursive` | `-r` | 하위 디렉터리를 재귀 탐색하고 지원 압축 파일 내부 문서도 함께 변환한다. |
 | `-images` | `-i` | 문서 내 첨부 이미지를 `assets/<파일명>/`에 추출하고 마크다운에 연결한다. |
 | `-frontmatter` | `-m` | 3뎁스 분류(`category_path`), 요약, 키워드 태그를 YAML 앞머리로 붙인다. |
-| `-format FMT` | `-F` | 출력 형식을 고른다. `md`(기본), `html`, `text`, `chunks`(RAG용 JSON)를 지원한다. |
+| `-format FMT` | `-F` | 출력 형식을 고른다. `md`(기본), `html`, `text`, `chunks`(RAG용 JSON), `json`(제목별 `sections`와 `tables`, 원문 `markdown`)을 지원한다. |
 | `-anchors` | 없음 | 문단과 블록 앞에 `<!-- block: b-N -->` 앵커 주석을 넣는다. |
 | `-manifest FILE` | 없음 | 변환한 문서 메타데이터를 지정한 JSONL 파일에 색인으로 기록한다. |
 | `-taxonomy FILE` | 없음 | 외부 분류 규칙 JSON 파일 경로를 지정한다. |
