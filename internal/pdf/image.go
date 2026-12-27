@@ -31,11 +31,7 @@ func (d *Document) TextlessPageImages() ([]PageImage, []string, error) {
 	var out []PageImage
 	var warnings []string
 	for i, page := range pages {
-		runs, err := d.pageRuns(page)
-		if err != nil {
-			return nil, warnings, fmt.Errorf("pdf: page %d: %w", i+1, err)
-		}
-		if len(runs) != 0 {
+		if len(d.pageRuns(page).runs) != 0 {
 			continue
 		}
 		images, skipped := d.pageImages(page, i+1)

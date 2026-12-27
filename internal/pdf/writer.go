@@ -53,14 +53,10 @@ func (Codec) Decode(b []byte) (*docir.Document, error) {
 	}
 	var sb strings.Builder
 	for i, page := range pages {
-		runs, err := pdoc.pageRuns(page)
-		if err != nil {
-			return nil, err
-		}
 		if i > 0 {
 			sb.WriteString("\n\n")
 		}
-		sb.WriteString(pageMarkdown(runs))
+		sb.WriteString(pageMarkdown(pdoc.pageRuns(page).runs))
 	}
 	return docir.FromMarkdown(sb.String()), nil
 }
