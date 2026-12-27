@@ -14,7 +14,10 @@ type TextRun struct {
 	Y    float64
 	Size float64
 	// End 는 마지막 글자의 오른쪽 끝 X 다. 0 이면 폭을 모른다.
-	End float64
+	End  float64
+	Bold bool
+	// table 은 괘선 표를 대신하는 런이면 그 마크다운이다.
+	table string
 }
 
 // cTok 는 콘텐츠 스트림의 연산자/피연산자 토큰이다.
@@ -148,6 +151,8 @@ type contentMachine struct {
 	forms      int
 	// glyphs 는 보이는 글자 수, unknown 은 그 가운데 풀지 못한 글자 수다.
 	glyphs, unknown int
+	path            path
+	rules           pageRules
 	// turned 는 글자 진행 방향(0, 90, 180, 270도)별 글자 수다.
 	turned [4]int
 }
@@ -211,6 +216,8 @@ func (m *contentMachine) eval(op string, p []cTok) {
 			m.ctm, m.text = m.stack[n-1].ctm, m.stack[n-1].text
 			m.stack = m.stack[:n-1]
 		}
+	case "m", "l", "c", "v", "y", "h", "re", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n":
+		m.pathOp(op, p)
 	case "Do":
 		if len(p) > 0 && p[len(p)-1].typ == 4 {
 			m.drawForm(string(p[len(p)-1].str))
@@ -388,7 +395,7 @@ func (m *contentMachine) showString(bs []byte) {
 				blanks = 0
 			}
 			if text.Len() == 0 {
-				run = TextRun{X: x, Y: y, Size: size}
+				run = TextRun{X: x, Y: y, Size: size, Bold: ts.font != nil && ts.font.bold}
 			}
 			for ; blanks > 0 && text.Len() > 0; blanks-- {
 				text.WriteByte(' ')
@@ -451,6 +458,7 @@ func dedupeFakeBoldRuns(runs []TextRun) []TextRun {
 		return runs
 	}
 	kept := make([]TextRun, 0, len(runs))
+	seen := make(map[string][]int, len(runs)) // 글마다 kept 의 자리
 	for _, r := range runs {
 		tol := math.Max(1.0, math.Abs(r.Size)*0.3)
 		tolX := tol
@@ -459,14 +467,11 @@ func dedupeFakeBoldRuns(runs []TextRun) []TextRun {
 			tolX = math.Min(tol, (r.End-r.X)/2)
 		}
 		dup := false
-		for i := len(kept) - 1; i >= 0; i-- {
-			k := kept[i]
-			if k.Text == r.Text && math.Abs(r.X-k.X) <= tolX && math.Abs(r.Y-k.Y) <= tol {
-				dup = true
-				break
-			}
+		for _, i := range seen[r.Text] {
+			dup = dup || math.Abs(r.X-kept[i].X) <= tolX && math.Abs(r.Y-kept[i].Y) <= tol
 		}
 		if !dup {
+			seen[r.Text] = append(seen[r.Text], len(kept))
 			kept = append(kept, r)
 		}
 	}
@@ -556,7 +561,8 @@ func takeFontOperand(p []cTok) (string, float64, bool) {
 
 // pageResourceRef 는 페이지(또는 부모 체인)의 Resources에서 자원 참조를 찾는다.
 func pageResourceRef(d *Document, page Dict, key string) (interface{}, bool) {
-	for p := page; p != nil; {
+	p := page
+	for range maxPageTreeDepth {
 		if res, ok := p["Resources"]; ok {
 			if rd, err := resolveDict(d, res); err == nil {
 				if v, ok := rd[key]; ok {
@@ -610,22 +616,29 @@ func (d *Document) Pages() ([]Dict, error) {
 		return nil, err
 	}
 	var pages []Dict
-	if err := d.collectPages(kids, &pages); err != nil {
+	if err := d.collectPages(kids, &pages, map[uint64]bool{}); err != nil {
 		return nil, err
 	}
 	return pages, nil
 }
 
-func (d *Document) collectPages(node Dict, out *[]Dict) error {
+// collectPages 는 쪽 트리를 차례로 모은다. seen 은 이미 지난 노드라 순환하면 건너뛴다.
+func (d *Document) collectPages(node Dict, out *[]Dict, seen map[uint64]bool) error {
 	typ, _ := resolveName(d, node["Type"])
 	kids, _ := d.array(node["Kids"])
 	if typ == "Pages" || (typ == "" && kids != nil) {
 		for _, k := range kids {
+			if ref, ok := k.(Ref); ok {
+				if seen[ref.Num] {
+					continue
+				}
+				seen[ref.Num] = true
+			}
 			child, err := resolveDict(d, k)
 			if err != nil {
 				return err
 			}
-			if err := d.collectPages(child, out); err != nil {
+			if err := d.collectPages(child, out, seen); err != nil {
 				return err
 			}
 		}
@@ -637,7 +650,8 @@ func (d *Document) collectPages(node Dict, out *[]Dict) error {
 
 // pageText 는 한 쪽에서 읽은 글이다.
 type pageText struct {
-	runs []TextRun
+	runs  []TextRun
+	rules pageRules
 	// glyphs 는 보이는 글자 수, unknown 은 그 가운데 글꼴 정보로 풀지 못한 수다.
 	glyphs, unknown int
 }
@@ -651,14 +665,58 @@ func (d *Document) pageRuns(page Dict) pageText {
 	toks := tokenizeContent(d.pageContent(page))
 	m := &contentMachine{d: d, page: page, ctm: quarterTurns[0]}
 	m.process(toks)
+	turn := quarterTurns[0]
 	for dir, n := range m.turned {
 		if dir > 0 && n > m.glyphs/2 {
-			m = &contentMachine{d: d, page: page, ctm: quarterTurns[dir]}
+			turn = quarterTurns[dir]
+			m = &contentMachine{d: d, page: page, ctm: turn}
 			m.process(toks)
 			break
 		}
 	}
-	return pageText{runs: dedupeFakeBoldRuns(m.runs), glyphs: m.glyphs, unknown: m.unknown}
+	m.runs = d.visibleRuns(page, m.runs, turn)
+	return pageText{runs: dedupeFakeBoldRuns(m.runs), rules: m.rules, glyphs: m.glyphs, unknown: m.unknown}
+}
+
+// maxPageTreeDepth 는 상위 쪽 노드를 거슬러 올라가는 한도다(순환 보호).
+const maxPageTreeDepth = 32
+
+// inheritedNumbers 는 쪽에 없으면 상위 노드에서 물려받는 숫자 배열이다.
+func (d *Document) inheritedNumbers(page Dict, key string) []float64 {
+	for range maxPageTreeDepth {
+		if _, ok := page[key]; ok {
+			return d.numbers(page, key)
+		}
+		parent, err := resolveDict(d, page["Parent"])
+		if err != nil {
+			break
+		}
+		page = parent
+	}
+	return []float64{}
+}
+
+// visibleRuns 는 쪽의 보이는 자리(CropBox, 없으면 MediaBox) 밖에 있는 글을 뺀다.
+// 펼친 책을 반으로 나눈 PDF 는 옆 쪽의 글이 이 자리 밖에 그대로 남아 있다.
+func (d *Document) visibleRuns(page Dict, runs []TextRun, turn [6]float64) []TextRun {
+	for _, key := range []string{"CropBox", "MediaBox"} {
+		box := d.inheritedNumbers(page, key)
+		if len(box) != 4 || box[0] == box[2] || box[1] == box[3] {
+			continue
+		}
+		a := mulMatrix([6]float64{1, 0, 0, 1, box[0], box[1]}, turn)
+		b := mulMatrix([6]float64{1, 0, 0, 1, box[2], box[3]}, turn)
+		left, right := math.Min(a[4], b[4]), math.Max(a[4], b[4])
+		bottom, top := math.Min(a[5], b[5]), math.Max(a[5], b[5])
+		visible := make([]TextRun, 0, len(runs))
+		for _, r := range runs {
+			if x := (r.X + textRunEnd(r)) / 2; x >= left && x <= right && r.Y+r.Size >= bottom && r.Y <= top {
+				visible = append(visible, r)
+			}
+		}
+		return visible
+	}
+	return runs
 }
 
 // pageContent 는 쪽의 콘텐츠 스트림을 이어 붙인다. 연산자와 피연산자가 스트림

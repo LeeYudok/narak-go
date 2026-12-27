@@ -35,6 +35,7 @@ type fontInfo struct {
 	defined   bool
 	toUnicode unicodeCMap
 	composite bool
+	bold      bool
 	codes     codeKind
 	// encoding 은 단순 글꼴의 코드별 글자다. 빈 문자열은 정해지지 않은 코드다.
 	encoding  [256]string
@@ -63,6 +64,8 @@ func (d *Document) readFont(dict Dict) *fontInfo {
 			fi.toUnicode = parseToUnicode(data)
 		}
 	}
+	name, _ := resolveName(d, dict["BaseFont"])
+	fi.bold = isBoldName(name)
 	subtype, _ := resolveName(d, dict["Subtype"])
 	if subtype == "Type0" {
 		d.readCompositeFont(fi, dict)
@@ -87,6 +90,17 @@ func (d *Document) readFont(dict Dict) *fontInfo {
 		}
 	}
 	return fi
+}
+
+// isBoldName 은 글꼴 이름이 굵은 글꼴을 뜻하는지 본다.
+func isBoldName(name string) bool {
+	lower := strings.ToLower(name)
+	for _, word := range []string{"bold", "black", "heavy", "demi", "-medi", ",b"} {
+		if strings.Contains(lower, word) {
+			return true
+		}
+	}
+	return strings.HasSuffix(lower, "-bd") || strings.HasSuffix(lower, "bx10") || strings.HasSuffix(lower, "bx12")
 }
 
 // numbers 는 dict[key] 의 숫자 하나 또는 숫자 배열을 돌려준다. 숫자가 아닌 항목은 0 이다.
