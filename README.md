@@ -139,8 +139,9 @@ nk -o ./output sample.hwp
 # 2) 재귀 변환 + 압축 해제 + 택소노미 프론트매터 + 이미지 추출 + manifest 색인
 nk -r -m -i -manifest ./output/manifest.jsonl -o ./output ./docs
 
-# 3) 다중 출력 포맷 (md | html | text | chunks) 및 블록 앵커
+# 3) 다중 출력 포맷 (md | html | text | chunks | json) 및 블록 앵커
 nk -F chunks -o ./rag sample.hwpx
+nk -F json -o ./rag sample.hwpx     # 제목별 구역(sections)과 표(tables)를 나눈 JSON
 nk --anchors -o ./output sample.hwpx
 
 # 4) 첨부 이미지 Vision OCR (Ollama / llmgw + SHA-256 캐시)

@@ -338,6 +338,12 @@ func mdToStructuredJSON(source, md string) ([]byte, error) {
 	secNum := 1
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
+		// 코드블록 안의 '#' 과 '|' 는 제목이나 표가 아니므로 통째로 본문에 둔다.
+		if end, ok := docir.CodeFenceEnd(lines, i); ok {
+			body = append(body, lines[i:end]...)
+			i = end - 1
+			continue
+		}
 		trimmed := strings.TrimSpace(line)
 		if lvl, h := parseMDHeading(trimmed); lvl > 0 {
 			flushSection()
