@@ -2,8 +2,10 @@ package hwp3
 
 import (
 	"fmt"
+	"strings"
 
 	"narak/internal/docir"
+	"narak/internal/eqedit"
 )
 
 // Fixed record sizes in the paragraph stream (HWP 3.0 §6).
@@ -76,7 +78,8 @@ const (
 	CtrlTable ControlKind = iota + 1
 	// CtrlTextBox is a text box or button; Paragraphs holds its text.
 	CtrlTextBox
-	// CtrlPicture is a picture or drawing; only Caption is kept.
+	// CtrlPicture is a picture or drawing; Paragraphs holds the text written
+	// inside its shapes.
 	CtrlPicture
 	// CtrlHeader is a running header; Paragraphs holds its text.
 	CtrlHeader
@@ -181,6 +184,10 @@ func le16(b []byte, off int) uint16 {
 // parser walks the paragraph stream.
 type parser struct {
 	r *reader
+	// unmapped counts the character codes with no known Unicode character.
+	unmapped int
+	// badDrawings counts the drawings whose shapes could not all be read.
+	badDrawings int
 }
 
 // paragraphList reads paragraphs up to the empty paragraph that ends a list.
@@ -266,7 +273,10 @@ func (p *parser) text(count, depth int) (string, []Control, error) {
 			continue
 		}
 		if ch >= 32 {
-			runes = appendHChar(runes, ch)
+			before := len(runes)
+			if runes = appendHChar(runes, ch); len(runes) == before {
+				p.unmapped++
+			}
 			continue
 		}
 		units, err := p.control(ch, &runes, &controls, depth)
@@ -332,7 +342,7 @@ func (p *parser) control(ch uint16, runes *[]rune, controls *[]Control, depth in
 		}
 		return 3, nil
 	default:
-		return p.object(ch, controls, depth)
+		return p.object(ch, runes, controls, depth)
 	}
 }
 
@@ -371,7 +381,7 @@ func appendSide(out []rune, ch uint16) []rune {
 
 // object reads an object control: an 8-byte header (code, data length,
 // code), of which 3 units count toward the paragraph, then its data.
-func (p *parser) object(ch uint16, controls *[]Control, depth int) (int, error) {
+func (p *parser) object(ch uint16, runes *[]rune, controls *[]Control, depth int) (int, error) {
 	r := p.r
 	size, err := r.u32("object header")
 	if err != nil {
@@ -389,13 +399,18 @@ func (p *parser) object(ch uint16, controls *[]Control, depth int) (int, error) 
 		}
 		if ok {
 			*controls = append(*controls, c)
+		} else if md := equationMarkdown(c.Paragraphs); md != "" {
+			if n := len(*runes); n > 0 && (*runes)[n-1] != ' ' {
+				*runes = append(*runes, ' ')
+			}
+			*runes = append(*runes, []rune(md)...)
 		}
 	case chPicture:
 		c, err := p.picture(depth)
 		if err != nil {
 			return 0, err
 		}
-		if len(c.Caption) > 0 {
+		if len(c.Caption) > 0 || len(c.Paragraphs) > 0 {
 			*controls = append(*controls, c)
 		}
 	case chLine:
@@ -446,8 +461,8 @@ func (p *parser) object(ch uint16, controls *[]Control, depth int) (int, error) 
 	return units, err
 }
 
-// picture reads a picture or drawing object and keeps only its caption.
-// The extra data (drawing object tree, OLE data) is skipped.
+// picture reads a picture or drawing object: the text inside the shapes of a
+// drawing, and the caption. Other extra data (OLE) is skipped.
 func (p *parser) picture(depth int) (Control, error) {
 	r := p.r
 	info, err := r.bytes(pictureInfoSize, "picture info")
@@ -455,14 +470,19 @@ func (p *parser) picture(depth int) (Control, error) {
 		return Control{}, err
 	}
 	extra := int(uint32(info[0]) | uint32(info[1])<<8 | uint32(info[2])<<16 | uint32(info[3])<<24)
-	if err := r.skip(extra, "picture data"); err != nil {
+	data, err := r.bytes(extra, "picture data")
+	if err != nil {
 		return Control{}, err
+	}
+	var text []Paragraph
+	if info[74] == pictureDrawing && depth+1 < maxDepth {
+		text = p.drawing(data, depth+1)
 	}
 	caption, err := p.paragraphList(depth + 1)
 	if err != nil {
 		return Control{}, err
 	}
-	return Control{Kind: CtrlPicture, Caption: caption, CaptionTop: captionTop(info)}, nil
+	return Control{Kind: CtrlPicture, Paragraphs: text, Caption: caption, CaptionTop: captionTop(info)}, nil
 }
 
 // captionTop reports whether the caption position word (offset 70 of a box
@@ -471,9 +491,19 @@ func captionTop(info []byte) bool {
 	return le16(info, 70) == 1
 }
 
+// equationMarkdown returns an equation script as inline LaTeX.
+func equationMarkdown(paras []Paragraph) string {
+	lines := make([]string, 0, len(paras))
+	for _, p := range paras {
+		lines = append(lines, p.Text)
+	}
+	return eqedit.ToInlineMarkdown(strings.Join(lines, "\n"))
+}
+
 // box reads a table, text box, equation or button (control 10): the box
 // info, one info block per cell, one paragraph list per cell, and the
-// caption list. ok is false for equations, which carry no prose.
+// caption list. ok is false for equations, which stand in the line; their
+// script is then in Paragraphs.
 func (p *parser) box(depth int) (c Control, ok bool, err error) {
 	r := p.r
 	info, err := r.bytes(tableInfoSize, "box info")
@@ -501,13 +531,12 @@ func (p *parser) box(depth int) (c Control, ok bool, err error) {
 	}
 	c = Control{Caption: caption, CaptionTop: captionTop(info)}
 	switch kind {
-	case boxEquation:
-		return Control{}, false, nil
-	case boxTextBox, boxButton:
+	case boxEquation, boxTextBox, boxButton:
 		c.Kind = CtrlTextBox
 		for _, cell := range cells {
 			c.Paragraphs = append(c.Paragraphs, cell.paras...)
 		}
+		return c, kind != boxEquation, nil
 	default:
 		c.Kind = CtrlTable
 		c.Table = buildTable(cells)

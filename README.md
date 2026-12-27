@@ -293,4 +293,4 @@ func main() {
 
 ## 라이선스
 
-프로젝트 코드는 [MIT License](LICENSE)를 따릅니다. OLE 코드와 외부 테스트 자료의 출처와 고지는 각 디렉터리의 파일을 참고하세요.
+프로젝트 코드는 [MIT License](LICENSE)를 따릅니다. 옛한글 변환표(`internal/docir/hanyang_pua.txt`)는 KTUG HanyangPuaTableProject 가 퍼블릭 도메인으로 공개한 자료입니다. OLE 코드와 외부 테스트 자료의 출처와 고지는 각 디렉터리의 파일을 참고하세요.

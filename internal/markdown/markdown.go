@@ -81,13 +81,13 @@ func convertAs(path, outDir string, f detect.Format, rep *Report) error {
 	case detect.FormatXLS, detect.FormatXLSX:
 		return convertSheetFile(path, outDir, f)
 	case detect.FormatHWPX:
-		return convertHWPX(path, outDir)
+		return convertHWPX(path, outDir, rep)
 	case detect.FormatHWPML:
-		return convertHWPML(path, outDir)
+		return convertHWPML(path, outDir, rep)
 	case detect.FormatHWP:
 		return convertHWP(path, outDir, rep)
 	case detect.FormatHWP3:
-		return convertHWP3(path, outDir)
+		return convertHWP3(path, outDir, rep)
 	case detect.FormatDOCX:
 		return docx.ConvertFile(path, outDir)
 	case detect.FormatDOC:
@@ -151,8 +151,8 @@ func Supported(path string) bool {
 // convertHWPX renders an .hwpx document (paragraphs and tables) into Markdown,
 // keeping the body text that lives outside tables. The original extension is
 // kept in the output file name so the source format stays identifiable.
-func convertHWPX(path, outDir string) error {
-	md, err := renderHWPX(path)
+func convertHWPX(path, outDir string, rep *Report) error {
+	md, err := renderHWPX(path, rep)
 	if err != nil {
 		return err
 	}
@@ -167,11 +167,12 @@ func convertHWPX(path, outDir string) error {
 // and tables in document order, so text outside (and between) tables is not
 // lost. Sheet blocks use the same table renderer as the sheet formats, so a
 // table-only .hwpx renders exactly as before.
-func renderHWPX(path string) (string, error) {
-	blocks, err := hwpx.ParseBlocks(path)
+func renderHWPX(path string, rep *Report) (string, error) {
+	blocks, warnings, err := hwpx.ParseBlocksWarnings(path)
 	if err != nil {
 		return "", fmt.Errorf(`parse hwpx %s: %w`, path, err)
 	}
+	rep.Warnings = append(rep.Warnings, warnings...)
 	var sb strings.Builder
 	for _, b := range blocks {
 		if b.Sheet != nil {
@@ -190,8 +191,8 @@ func renderHWPX(path string) (string, error) {
 // convertHWPML renders an .hml HWPML document (paragraphs and tables) into
 // Markdown. The original extension is kept in the output file name so the
 // source format stays identifiable.
-func convertHWPML(path, outDir string) error {
-	md, err := renderHWPML(path)
+func convertHWPML(path, outDir string, rep *Report) error {
+	md, err := renderHWPML(path, rep)
 	if err != nil {
 		return err
 	}
@@ -205,11 +206,12 @@ func convertHWPML(path, outDir string) error {
 // renderHWPML returns an .hml HWPML document's body as Markdown with body
 // paragraphs and tables in document order. Sheet blocks reuse the same table
 // renderer as the sheet formats so output stays consistent.
-func renderHWPML(path string) (string, error) {
-	blocks, err := hwpml.ParseBlocks(path)
+func renderHWPML(path string, rep *Report) (string, error) {
+	blocks, warnings, err := hwpml.ParseBlocksWarnings(path)
 	if err != nil {
 		return "", fmt.Errorf(`parse HWPML %s: %w`, path, err)
 	}
+	rep.Warnings = append(rep.Warnings, warnings...)
 	var headers, footers []string
 	var notes []hwpml.Block
 	var sb strings.Builder
@@ -297,6 +299,9 @@ func convertHWP(path, outDir string, rep *Report) error {
 		return fmt.Errorf(`parse hwp %s: %w`, path, err)
 	}
 	rep.Warnings = append(rep.Warnings, doc.Warnings...)
+	if w := docir.UnreadableWarning("hwp", hwp.UnreadableGlyphs(doc)); w != "" {
+		rep.Warnings = append(rep.Warnings, w)
+	}
 	out := docir.MarkdownOutPath(path, outDir)
 	f, err := os.Create(out)
 	if err != nil {
@@ -309,15 +314,17 @@ func convertHWP(path, outDir string, rep *Report) error {
 // renderHWP3 renders an HWP 3.0 document (paragraphs and tables) as a
 // Markdown string, with tables drawn by the same merged-cell renderer as
 // the HWP 5.0 path.
-func renderHWP3(path string) (string, error) {
+func renderHWP3(path string, rep *Report) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	doc, err := hwp3.Decode(b)
+	file, err := hwp3.Parse(b)
 	if err != nil {
 		return "", fmt.Errorf(`parse hwp3 %s: %w`, path, err)
 	}
+	rep.Warnings = append(rep.Warnings, file.Warnings...)
+	doc := file.Document()
 	var sb strings.Builder
 	for _, sec := range doc.Sections {
 		if h := strings.TrimSpace(sec.Header); h != "" {
@@ -363,8 +370,8 @@ func irTableSheet(t *docir.Table) model.Sheet {
 }
 
 // convertHWP3 writes the Markdown of an HWP 3.0 document to outDir.
-func convertHWP3(path, outDir string) error {
-	md, err := renderHWP3(path)
+func convertHWP3(path, outDir string, rep *Report) error {
+	md, err := renderHWP3(path, rep)
 	if err != nil {
 		return err
 	}
@@ -441,15 +448,15 @@ func ConvertDetectedToMarkdown(path, outDir string, r detect.Result) (string, er
 	switch r.Format {
 	case detect.FormatHWPX:
 		// .hwpx 는 표 뿐 아니라 문단 본문까지 문서 순서로 렌더링한다.
-		return nonEmpty(path)(renderHWPX(path))
+		return nonEmpty(path)(renderHWPX(path, &Report{}))
 	case detect.FormatHWPML:
 		// .hml(HWPML) 도 문단 본문과 표를 문서 순서로 렌더링한다.
-		return nonEmpty(path)(renderHWPML(path))
+		return nonEmpty(path)(renderHWPML(path, &Report{}))
 	case detect.FormatHWP:
 		// HWP 5.0 도 표 밖 본문까지 렌더링한다.
 		return nonEmpty(path)(renderHWP(path))
 	case detect.FormatHWP3:
-		return nonEmpty(path)(renderHWP3(path))
+		return nonEmpty(path)(renderHWP3(path, &Report{}))
 	case detect.FormatXLS, detect.FormatXLSX:
 	default:
 		return "", &detect.Error{Kind: detect.KindUnsupported, Path: filepath.Base(path), Format: r.Format}
