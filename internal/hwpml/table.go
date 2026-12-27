@@ -191,7 +191,8 @@ func sheetFromGrid(name string, grid [][]string, merges []model.MergeRange) mode
 			}
 			row = append(row, model.Cell{Col: col, Text: tv})
 		}
-		if len(row) > 0 {
+		// 병합 범위는 원래 행 번호를 쓴다. 빈 행을 빼면 병합이 다른 행의 글을 덮는다.
+		if len(row) > 0 || len(merges) > 0 {
 			sh.Rows = append(sh.Rows, row)
 		}
 	}

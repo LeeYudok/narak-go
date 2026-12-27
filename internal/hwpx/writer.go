@@ -1004,7 +1004,7 @@ func decodeSectionXML(zf *zip.File, refs decodeRefs, warnings *[]string) (docir.
 					flushPara(false)
 				}
 				pObj = true
-				if img := parsePic(dec, refs.binMap); img != nil {
+				if img, _ := parsePic(dec, refs.binMap); img != nil {
 					pHasObj = true
 					img.ParaStyle = refs.paraStyleOf(paraPrRef)
 					img.CharStyle = refs.charStyleOf(pt.charPr, styleRef)
@@ -1309,8 +1309,8 @@ func parseHeaderFooter(dec *xml.Decoder, endTag, applyPage string, refs decodeRe
 	return hf
 }
 
-func parsePic(dec *xml.Decoder, binMap map[string]binItem) *docir.Image {
-	var binID string
+func parsePic(dec *xml.Decoder, binMap map[string]binItem) (*docir.Image, string) {
+	var binID, text string
 	var w, h uint32
 	for {
 		tok, err := dec.Token()
@@ -1320,6 +1320,10 @@ func parsePic(dec *xml.Decoder, binMap map[string]binItem) *docir.Image {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
+			case "caption":
+				if c, err := parseCaption(dec, t); err == nil {
+					text = c.text
+				}
 			case "img":
 				for _, a := range t.Attr {
 					if a.Name.Local == "binaryItemIDRef" {
@@ -1344,7 +1348,7 @@ func parsePic(dec *xml.Decoder, binMap map[string]binItem) *docir.Image {
 			if t.Name.Local == "pic" {
 				bi, ok := binMap[binID]
 				if !ok || len(bi.data) == 0 {
-					return nil
+					return nil, text
 				}
 				return &docir.Image{
 					ID:     binID,
@@ -1352,11 +1356,11 @@ func parsePic(dec *xml.Decoder, binMap map[string]binItem) *docir.Image {
 					Data:   bi.data,
 					Width:  w,
 					Height: h,
-				}
+				}, text
 			}
 		}
 	}
-	return nil
+	return nil, text
 }
 
 const settingsXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><ha:HWPApplicationSetting xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"><ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>`
