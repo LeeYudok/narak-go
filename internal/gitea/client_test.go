@@ -11,7 +11,7 @@ import (
 )
 
 func TestCreateIssue_AuthAndBody(t *testing.T) {
-	u := "225090"
+	u := "tester"
 	p := "s3cret"
 	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 경로 검증

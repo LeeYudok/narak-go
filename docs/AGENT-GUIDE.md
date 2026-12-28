@@ -234,6 +234,8 @@ CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -o mcp-filedel 
 ./mcp-filedel -root /path/to/workspace
 ```
 
+`mcp-convert`의 `out_dir`도 `-root` 안이어야 하고 상대 경로는 루트 기준이다. 루트 밖을 가리키는 심볼릭 링크는 거부한다. Fasoo DRM 해제 도구는 도구 인자로 받지 않고 서버를 실행할 때 `-unlock-tool <경로>`로 지정한다.
+
 `mcp-convert`는 stdout을 JSON-RPC 통신 전용으로 쓴다. 도구 호출마다 stderr에 JSON 한 줄을 남긴다. 로그에는 `ts`, `tool`, `path`, `result`, `elapsed_ms`만 기록하며 문서 본문은 남기지 않는다.
 
 ### 5.2 제공 도구 명세
@@ -241,7 +243,7 @@ CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -o mcp-filedel 
 | 서버 | 도구 이름 | 파라미터 | 반환 형식 (JSON) |
 | :--- | :--- | :--- | :--- |
 | `mcp-convert` | `convert_pdf` | `path`(필수, `.pdf`), `out_dir`(선택) | `{"source": "...", "format": "markdown", "markdown": "...", "output": "..."}` (`output`은 `out_dir` 지정 시) |
-| `mcp-convert` | `convert_office` | `path`(필수, `.xlsx`/`.xlsm`/`.xls`), `out_dir`(선택), `unlock_tool`(선택, Fasoo DRM 해제 도구 경로) | `{"source": "...", "format": "markdown", "markdown": "...", "output": "..."}` (`output`은 `out_dir` 지정 시) |
+| `mcp-convert` | `convert_office` | `path`(필수, `.xlsx`/`.xlsm`/`.xls`), `out_dir`(선택) | `{"source": "...", "format": "markdown", "markdown": "...", "output": "..."}` (`output`은 `out_dir` 지정 시) |
 | `mcp-filedel` | `file_delete` | `path`(필수), `recursive`(선택, boolean, 디렉터리 삭제 시 `true` 필요) | `{"deleted": "...", "directory": false}` |
 | `mcp-filedel` | `file_exists` | `path`(필수) | `{"path": "...", "exists": true}` |
 
@@ -308,7 +310,7 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 | :--- | :--- | :--- |
 | 순수 Go 압축 해제 | `.zip`(CP949 파일명 포함), `.tar`, `.tar.gz`, `.gz` | `cmd/internal/archive`가 `-r` 옵션 실행 시 외부 도구 없이 해제해 내부 지원 문서를 변환한다. |
 | 순수 Go 압축 해제 | `.7z` | Copy, LZMA, LZMA2, Deflate, BZip2 단일 코덱과 솔리드 압축을 지원한다. 암호화, 복합 필터는 오류로 반환한다. |
-| DRM·암호화 거부 | Fasoo DRM, DRMONE, OOXML 암호화, 암호 설정 문서 | 핵심 엔진과 `nk`는 변환하지 않고 `*detect.Error`로 거부한다. 예외는 배포용 HWP(`ViewText` 복호화)와 `mcp-convert`의 `unlock_tool` 지정 시다. |
+| DRM·암호화 거부 | Fasoo DRM, DRMONE, OOXML 암호화, 암호 설정 문서 | 핵심 엔진과 `nk`는 변환하지 않고 `*detect.Error`로 거부한다. 예외는 배포용 HWP(`ViewText` 복호화)와 `mcp-convert`를 `-unlock-tool`로 실행했을 때다. |
 
 ---
 

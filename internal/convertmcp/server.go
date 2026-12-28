@@ -43,11 +43,12 @@ type Server struct {
 	log   io.Writer
 }
 
-// NewServer 는 허용 루트 root 로 서버를 구성한다. 도구 호출마다 log 에
+// NewServer 는 허용 루트 root 로 서버를 구성한다. unlockTool 은 DRM 해제 실행
+// 파일이며, 비어 있으면 보호 문서를 거부한다. 도구 호출마다 log 에
 // JSON 한 줄을 쓴다(callLog). 로그가 필요 없으면 io.Discard 를 넘긴다.
-func NewServer(root string, log io.Writer) *Server {
+func NewServer(root, unlockTool string, log io.Writer) *Server {
 	s := &Server{root: root, tools: map[string]toolSpec{}, log: log}
-	for _, t := range tools(root) {
+	for _, t := range tools(root, unlockTool) {
 		s.tools[t.name] = t
 	}
 	return s

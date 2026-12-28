@@ -20,6 +20,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("mcp-convert", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", "", "문서 접근을 허용할 최상위 디렉토리(기본: 현재 작업 디렉토리)")
+	unlockTool := fs.String("unlock-tool", "", "DRM(Fasoo) 해제 실행 파일 경로(기본: 해제하지 않음)")
 	version := fs.Bool("version", false, "버전 출력 후 종료")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -43,7 +44,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	// stdout 은 JSON-RPC 전용이다. 도구 호출 로그는 stderr 로 보낸다.
-	srv := convertmcp.NewServer(*root, stderr)
+	srv := convertmcp.NewServer(*root, *unlockTool, stderr)
 	if err := srv.Run(stdin, stdout); err != nil {
 		fmt.Fprintf(stderr, "mcp-convert: %v\n", err)
 		return 1

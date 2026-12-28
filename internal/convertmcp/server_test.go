@@ -17,7 +17,7 @@ import (
 // 응답 객체 목록을 돌려준다.
 func runServer(t *testing.T, root string, lines ...string) []map[string]any {
 	t.Helper()
-	s := NewServer(root, io.Discard)
+	s := NewServer(root, "", io.Discard)
 	var in, out bytes.Buffer
 	for _, l := range lines {
 		in.WriteString(l + "\n")

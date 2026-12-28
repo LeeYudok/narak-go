@@ -21,8 +21,10 @@ type toolSpec struct {
 	run         func(arguments map[string]any) (any, error)
 }
 
-// tools 는 허용 루트 root 를 기준으로 제공할 도구 목록을 만든다.
-func tools(root string) []toolSpec {
+// tools 는 허용 루트 root 를 기준으로 제공할 도구 목록을 만든다. unlockTool 은
+// 서버를 띄운 사람이 정한 DRM 해제 실행 파일이다. 호출자가 정하게 두면 아무
+// 프로그램이나 실행할 수 있으므로 도구 인자로 받지 않는다.
+func tools(root, unlockTool string) []toolSpec {
 	return []toolSpec{
 		{
 			name:        "convert_pdf",
@@ -36,7 +38,7 @@ func tools(root string) []toolSpec {
 					},
 					"out_dir": map[string]any{
 						"type":        "string",
-						"description": "MD 파일을 저장할 출력 디렉토리(선택). 주면 원본명.pdf.md 로 생성한다.",
+						"description": "MD 파일을 저장할 출력 디렉토리(선택). 허용 루트 내에 있어야 하며 상대 경로는 루트 기준이다. 주면 원본명.pdf.md 로 생성한다.",
 					},
 				},
 				"required": []string{"path"},
@@ -49,7 +51,7 @@ func tools(root string) []toolSpec {
 		},
 		{
 			name:        "convert_office",
-			description: ".xlsx/.xlsm/.xls(스프레드시트) 문서를 마크다운 텍스트로 변환한다. out_dir 을 주면 원본명.확장자.md 로 파일을 생성한다. DRM 보호 파일이면 unlock_tool 로 해제를 시도한다.",
+			description: ".xlsx/.xlsm/.xls(스프레드시트) 문서를 마크다운 텍스트로 변환한다. out_dir 을 주면 원본명.확장자.md 로 파일을 생성한다. DRM 보호 파일은 서버에 해제 도구가 설정된 경우에만 해제를 시도한다.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -59,11 +61,7 @@ func tools(root string) []toolSpec {
 					},
 					"out_dir": map[string]any{
 						"type":        "string",
-						"description": "MD 파일을 저장할 출력 디렉토리(선택). 주면 원본명.확장자.md 로 생성한다.",
-					},
-					"unlock_tool": map[string]any{
-						"type":        "string",
-						"description": "DRM(패수/Fasoo) 해제 실행 파일 경로(선택). 기본 D:\\225090\\toolbox\\JBUnFasoo\\JBUnFasoo.exe",
+						"description": "MD 파일을 저장할 출력 디렉토리(선택). 허용 루트 내에 있어야 하며 상대 경로는 루트 기준이다. 주면 원본명.확장자.md 로 생성한다.",
 					},
 				},
 				"required": []string{"path"},
@@ -71,7 +69,9 @@ func tools(root string) []toolSpec {
 			run: func(a map[string]any) (any, error) {
 				raw, _ := a["path"].(string)
 				outDir, _ := a["out_dir"].(string)
-				unlockTool, _ := a["unlock_tool"].(string)
+				if _, given := a["unlock_tool"]; given {
+					return nil, errors.New("unlock_tool 인자는 받지 않습니다. 서버를 -unlock-tool 플래그로 실행하세요")
+				}
 				return convertOfficeToMarkdown(root, raw, outDir, unlockTool)
 			},
 		},
@@ -82,7 +82,7 @@ func tools(root string) []toolSpec {
 // 실행 파일은 파일을 그 자리에 해제본을 만들거나 덮어쓴다.
 func unlockDRM(unlockTool, abs string) (string, error) {
 	if unlockTool == "" {
-		unlockTool = `D:\225090\toolbox\JBUnFasoo\JBUnFasoo.exe`
+		return "", errors.New("DRM 해제 도구가 설정되지 않았습니다(-unlock-tool)")
 	}
 	if _, err := os.Stat(unlockTool); err != nil {
 		return "", fmt.Errorf("DRM 해제 도구를 찾을 수 없습니다: %s", unlockTool)
@@ -120,6 +120,61 @@ func checkPath(root, raw string) (string, error) {
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
 		return "", fmt.Errorf("허용 루트 밖 경로입니다: %s", raw)
 	}
+	// 루트 안의 심볼릭 링크가 밖을 가리킬 수 있어 실제 위치로 한 번 더 본다.
+	realRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		return "", fmt.Errorf("루트 해석 실패 %q: %w", root, err)
+	}
+	realPath, err := resolveExisting(abs)
+	if err != nil {
+		return "", fmt.Errorf("경로 검증 실패 %q: %w", raw, err)
+	}
+	if !within(realRoot, realPath) {
+		return "", fmt.Errorf("허용 루트 밖 경로입니다: %s", raw)
+	}
+	return abs, nil
+}
+
+// within 은 path 가 root 이거나 그 아래인지 본다.
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// resolveExisting 은 심볼릭 링크를 푼 경로를 돌려준다. 아직 없는 뒷부분은
+// 있는 상위 폴더의 실제 위치에 붙인다. 대상이 없는 링크는 거부한다.
+func resolveExisting(abs string) (string, error) {
+	rest := ""
+	for cur := abs; ; {
+		real, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			return filepath.Join(real, rest), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if _, lerr := os.Lstat(cur); lerr == nil {
+			return "", fmt.Errorf("대상이 없는 링크입니다: %s", cur)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", err
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
+}
+
+// checkOutDir 은 출력 디렉토리를 checkPath 와 같은 규칙으로 검증한다. 비어
+// 있으면 파일을 쓰지 않는다는 뜻이라 그대로 둔다.
+func checkOutDir(root, raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	abs, err := checkPath(root, raw)
+	if err != nil {
+		return "", fmt.Errorf("out_dir: %w", err)
+	}
 	return abs, nil
 }
 
@@ -128,6 +183,10 @@ func checkPath(root, raw string) (string, error) {
 // outDir 이 비어 있지 않으면 원본명.확장자.md 파일을 생성한다.
 func convertOfficeToMarkdown(root, raw, outDir, unlockTool string) (any, error) {
 	abs, err := checkPath(root, raw)
+	if err != nil {
+		return nil, err
+	}
+	outDir, err = checkOutDir(root, outDir)
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +229,10 @@ func convertOfficeToMarkdown(root, raw, outDir, unlockTool string) (any, error) 
 // MD 문자열만 결과로 돌려준다.
 func convertPDFToMarkdown(root, raw, outDir string) (any, error) {
 	abs, err := checkPath(root, raw)
+	if err != nil {
+		return nil, err
+	}
+	outDir, err = checkOutDir(root, outDir)
 	if err != nil {
 		return nil, err
 	}
