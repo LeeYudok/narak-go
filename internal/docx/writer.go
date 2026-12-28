@@ -48,6 +48,9 @@ func (Codec) Decode(b []byte) (*docir.Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open docx zip: %w", err)
 	}
+	if err := docir.CheckZipLimits(zr); err != nil {
+		return nil, fmt.Errorf("open docx zip: %w", err)
+	}
 	var docFile *zip.File
 	for _, f := range zr.File {
 		if f.Name == "word/document.xml" {

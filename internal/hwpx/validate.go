@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"io"
 	"strings"
 )
 
@@ -37,12 +36,7 @@ func ValidatePackageRefs(hwpxBytes []byte) error {
 	if !hasSection {
 		return fmt.Errorf("hwpx: missing required Contents/section*.xml entry")
 	}
-	rc, err := contentHPF.Open()
-	if err != nil {
-		return fmt.Errorf("hwpx: open Contents/content.hpf: %w", err)
-	}
-	data, err := io.ReadAll(rc)
-	rc.Close()
+	data, err := readZipEntryLimited(contentHPF, MaxEntryDecompressedBytes)
 	if err != nil {
 		return fmt.Errorf("hwpx: read Contents/content.hpf: %w", err)
 	}

@@ -11,6 +11,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 // Document 는 파싱된 PPTX 문서다. Order 는 발표 순서의 슬라이드 목록이다.
@@ -54,6 +56,9 @@ func OpenFile(srcPath string) (*Document, error) {
 		return nil, fmt.Errorf("open pptx zip %s: %w", srcPath, err)
 	}
 	defer zr.Close()
+	if err := docir.CheckZipLimits(&zr.Reader); err != nil {
+		return nil, fmt.Errorf("open pptx zip %s: %w", srcPath, err)
+	}
 
 	slidePaths, err := slideOrder(&zr.Reader)
 	if err != nil {

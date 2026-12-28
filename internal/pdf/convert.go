@@ -81,6 +81,9 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 	style := documentStyle(texts)
 	for i, text := range texts {
 		pageMDs[i] = text.markdown(style)
+		for _, why := range text.skipped {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("pdf: page %d: content stream skipped: %s", i+1, why))
+		}
 		if w := text.warning(i + 1); w != "" {
 			rep.Warnings = append(rep.Warnings, w)
 		}
