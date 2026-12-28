@@ -182,10 +182,15 @@ func writeMarkdownFile(outDir, srcPath, md string) (string, error) {
 	return outPath, nil
 }
 
+// maxZipDocBytes 는 ConvertZip 이 꺼내는 문서 하나의 상한이다.
+const maxZipDocBytes int64 = 1 << 30
+
 // ConvertZip 은 zip 아카이브 안의 각 지원 문서(hwp/pdf/pptx 등)를 임시 폴더에
 // 추출해 각각 마크다운으로 변환하고 그 결과 목록을 돌려준다. outDir 이 비어
-// 있지 않으면 원본명.확장자.md 파일을 outDir 에 생성한다. 지원하지 않는
-// 엔트리(하위 중첩 zip, 이미지, 미지원 확장자)는 건너뛴다.
+// 있지 않으면 원본명.확장자.md 파일을 outDir 에 생성한다. 다른 폴더에 같은
+// 이름의 문서가 있으면 뒤의 것은 "이름_2.확장자.md" 로 쓴다. 지원하지 않는
+// 엔트리(하위 중첩 zip, 이미지, 미지원 확장자)는 건너뛴다. 문서 하나의 오류는
+// Format 이 "error" 인 결과로 남기고 나머지를 계속 변환한다.
 func ConvertZip(zipPath, outDir string) ([]*Result, error) {
 	abs, err := filepath.Abs(zipPath)
 	if err != nil {
@@ -204,16 +209,13 @@ func ConvertZip(zipPath, outDir string) ([]*Result, error) {
 	defer os.RemoveAll(tmp)
 
 	var results []*Result
+	used := make(map[string]bool)
 	for _, zf := range zr.File {
 		name := filepath.Base(zf.Name) // 경로 트래버설 방지
 		if name == "" || zf.FileInfo().IsDir() || !markdown.Supported(name) {
 			continue
 		}
-		dst := filepath.Join(tmp, name)
-		if err := extractZipEntry(zf, dst); err != nil {
-			return nil, err
-		}
-		res, err := ConvertToMarkdown(dst, outDir)
+		res, err := convertZipEntry(zf, filepath.Join(tmp, uniqueName(used, name)), outDir)
 		if err != nil {
 			// 개별 문서 오류는 건너뛰고, 오류 내용을 결과로 기록해 보고한다.
 			results = append(results, &Result{Source: zf.Name, Format: "error", Markdown: err.Error()})
@@ -228,8 +230,31 @@ func ConvertZip(zipPath, outDir string) ([]*Result, error) {
 	return results, nil
 }
 
-// extractZipEntry 는 zip 엔트리 하나의 내용을 dst 파일로 추출한다.
-func extractZipEntry(zf *zip.File, dst string) error {
+// uniqueName 은 used 에 없는 파일명을 골라 등록한다. 대소문자를 가리지 않는
+// 파일 시스템에서도 겹치지 않게 소문자로 비교한다.
+func uniqueName(used map[string]bool, name string) string {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	out := name
+	for n := 2; used[strings.ToLower(out)]; n++ {
+		out = fmt.Sprintf("%s_%d%s", stem, n, ext)
+	}
+	used[strings.ToLower(out)] = true
+	return out
+}
+
+// convertZipEntry 는 엔트리를 dst 로 꺼내 변환하고 꺼낸 파일을 지운다.
+func convertZipEntry(zf *zip.File, dst, outDir string) (*Result, error) {
+	defer os.Remove(dst)
+	if err := extractZipEntry(zf, dst, maxZipDocBytes); err != nil {
+		return nil, err
+	}
+	return ConvertToMarkdown(dst, outDir)
+}
+
+// extractZipEntry 는 zip 엔트리 하나의 내용을 dst 파일로 추출한다. 푼 크기가
+// limit 를 넘으면 실패한다.
+func extractZipEntry(zf *zip.File, dst string, limit int64) error {
 	rc, err := zf.Open()
 	if err != nil {
 		return fmt.Errorf("ZIP 엔트리 열기 실패 %s: %w", zf.Name, err)
@@ -239,9 +264,15 @@ func extractZipEntry(zf *zip.File, dst string) error {
 	if err != nil {
 		return fmt.Errorf("추출 파일 생성 실패 %s: %w", dst, err)
 	}
-	defer f.Close()
-	if _, err := io.Copy(f, rc); err != nil {
-		return fmt.Errorf("추출 실패 %s: %w", dst, err)
+	n, err := io.Copy(f, io.LimitReader(rc, limit+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("추출 실패 %s: %w", zf.Name, err)
+	}
+	if n > limit {
+		return fmt.Errorf("추출 실패 %s: 푼 크기가 상한 %d 바이트를 넘습니다", zf.Name, limit)
 	}
 	return nil
 }
