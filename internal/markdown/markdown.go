@@ -679,7 +679,7 @@ func cellGrid(s model.Sheet) *grid {
 						txt = `FALSE`
 					}
 				}
-				g.rows[ri][c.Col] = mdText(txt)
+				g.rows[ri][c.Col] = oneLine(txt)
 			}
 		}
 	}
@@ -852,8 +852,13 @@ func emptyRow(row []string) bool {
 	return true
 }
 
+// mdText is oneLine with the pipes escaped for a Markdown table cell. The grid
+// keeps raw text, so a cell is escaped once and never inside an HTML table.
 func mdText(s string) string {
-	s = strings.ReplaceAll(s, `|`, `\|`)
+	return strings.ReplaceAll(oneLine(s), `|`, `\|`)
+}
+
+func oneLine(s string) string {
 	s = strings.ReplaceAll(s, string(rune(10)), ` `)
 	s = strings.ReplaceAll(s, string(rune(13)), ` `)
 	return strings.TrimSpace(s)

@@ -6,6 +6,7 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"narak/internal/detect"
@@ -28,22 +29,124 @@ func addAnchors(md string) string {
 	return strings.Join(out, "\n\n") + "\n"
 }
 
+// splitTableRow returns the cells of a GFM table row. Only the outer pipes are
+// dropped, so empty cells keep their column, and an escaped pipe stays text.
+func splitTableRow(line string) []string {
+	line = strings.TrimPrefix(line, "|")
+	if strings.HasSuffix(line, "|") && !strings.HasSuffix(line, `\|`) {
+		line = strings.TrimSuffix(line, "|")
+	}
+	var cells []string
+	var cur strings.Builder
+	for i := 0; i < len(line); i++ {
+		switch {
+		case line[i] == '\\' && i+1 < len(line) && line[i+1] == '|':
+			cur.WriteByte('|')
+			i++
+		case line[i] == '|':
+			cells = append(cells, strings.TrimSpace(cur.String()))
+			cur.Reset()
+		default:
+			cur.WriteByte(line[i])
+		}
+	}
+	return append(cells, strings.TrimSpace(cur.String()))
+}
+
+// tableCell is one <th> or <td> line written by docir.WriteHTMLTable.
+type tableCell struct {
+	tag   string
+	attrs string // checked rowspan and colspan only
+	inner string // escaped text; <br> is the only tag
+}
+
+// readHTMLTable reads the merged-cell table that starts at lines[start] and
+// returns its rows and the index after it. It accepts nothing but the shape
+// docir.WriteHTMLTable writes: document text that merely looks like a table may
+// carry markup and has to be escaped like any other text.
+func readHTMLTable(lines []string, start int) ([][]tableCell, int, bool) {
+	if strings.TrimSpace(lines[start]) != "<table>" {
+		return nil, start, false
+	}
+	var rows [][]tableCell
+	inRow := false
+	for i := start + 1; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		switch {
+		case line == "</table>" && !inRow:
+			return rows, i + 1, true
+		case line == "<tr>" && !inRow:
+			rows = append(rows, nil)
+			inRow = true
+		case line == "</tr>" && inRow:
+			inRow = false
+		default:
+			cell, ok := readHTMLCell(line)
+			if !ok || !inRow {
+				return nil, start, false
+			}
+			rows[len(rows)-1] = append(rows[len(rows)-1], cell)
+		}
+	}
+	return nil, start, false
+}
+
+func readHTMLCell(line string) (tableCell, bool) {
+	var c tableCell
+	for _, tag := range []string{"td", "th"} {
+		if strings.HasPrefix(line, "<"+tag) && strings.HasSuffix(line, "</"+tag+">") {
+			c.tag = tag
+		}
+	}
+	if c.tag == "" {
+		return c, false
+	}
+	attrs, inner, ok := strings.Cut(line[len(c.tag)+1:len(line)-len(c.tag)-3], ">")
+	if !ok || strings.ContainsAny(strings.ReplaceAll(inner, "<br>", ""), "<>") {
+		return c, false
+	}
+	for _, attr := range strings.Fields(attrs) {
+		name, val, _ := strings.Cut(attr, "=")
+		n, err := strconv.Atoi(strings.Trim(val, `"`))
+		if err != nil || n < 1 || (name != "rowspan" && name != "colspan") {
+			return c, false
+		}
+		c.attrs += fmt.Sprintf(` %s="%d"`, name, n)
+	}
+	c.inner = inner
+	return c, true
+}
+
 func mdToPlainText(md string) string {
 	var out []string
-	for _, raw := range strings.Split(md, "\n") {
-		line := strings.TrimSpace(raw)
+	lines := strings.Split(md, "\n")
+	for i := 0; i < len(lines); i++ {
+		if end, ok := docir.CodeFenceEnd(lines, i); ok {
+			for _, code := range lines[i:end] {
+				out = append(out, strings.TrimRight(code, " \t\r"))
+			}
+			i = end - 1
+			continue
+		}
+		if rows, end, ok := readHTMLTable(lines, i); ok {
+			for _, row := range rows {
+				texts := make([]string, len(row))
+				for k, c := range row {
+					texts[k] = html.UnescapeString(strings.ReplaceAll(c.inner, "<br>", " "))
+				}
+				out = append(out, strings.Join(texts, "\t"))
+			}
+			i = end - 1
+			continue
+		}
+		line := strings.TrimSpace(lines[i])
 		if line == "" || strings.HasPrefix(line, "|---") || strings.HasPrefix(line, "<!-- block:") {
 			continue
 		}
 		if strings.HasPrefix(line, "#") {
 			line = strings.TrimSpace(strings.TrimLeft(line, "#"))
 		} else if strings.HasPrefix(line, "|") && strings.HasSuffix(line, "|") {
-			line = strings.Trim(line, "|")
-			parts := strings.Split(line, "|")
-			for i := range parts {
-				parts[i] = strings.TrimSpace(parts[i])
-			}
-			line = strings.Join(parts, "\t")
+			line = strings.Join(splitTableRow(line), "\t")
 		}
 		if line != "" {
 			out = append(out, line)
@@ -59,55 +162,76 @@ func mdToHTML(title, md string) string {
 	b.WriteString("</title><style>body{font-family:sans-serif;max-width:920px;margin:2rem auto;line-height:1.6}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}</style></head>\n<body>\n")
 	lines := strings.Split(md, "\n")
 	inTable := false
+	closeTable := func() {
+		if inTable {
+			b.WriteString("</tbody></table>\n")
+			inTable = false
+		}
+	}
 	for i := 0; i < len(lines); i++ {
+		if end, ok := docir.CodeFenceEnd(lines, i); ok {
+			closeTable()
+			writeCodeBlock(&b, lines[i+1:end], strings.TrimSpace(lines[i]))
+			i = end - 1
+			continue
+		}
+		if rows, end, ok := readHTMLTable(lines, i); ok {
+			closeTable()
+			b.WriteString("<table>\n")
+			for _, row := range rows {
+				b.WriteString("<tr>")
+				for _, c := range row {
+					b.WriteString("<" + c.tag + c.attrs + ">" + c.inner + "</" + c.tag + ">")
+				}
+				b.WriteString("</tr>\n")
+			}
+			b.WriteString("</table>\n")
+			i = end - 1
+			continue
+		}
 		line := strings.TrimSpace(lines[i])
 		if line == "" {
-			if inTable {
-				b.WriteString("</tbody></table>\n")
-				inTable = false
-			}
+			closeTable()
 			continue
 		}
 		if strings.HasPrefix(line, "|---") {
 			continue
 		}
 		if strings.HasPrefix(line, "|") && strings.HasSuffix(line, "|") {
-			cells := strings.Split(strings.Trim(line, "|"), "|")
+			open, cell, end := "<tr>", "td", "</tr>\n"
 			if !inTable {
-				b.WriteString("<table><thead><tr>")
-				for _, c := range cells {
-					b.WriteString("<th>" + html.EscapeString(strings.TrimSpace(c)) + "</th>")
-				}
-				b.WriteString("</tr></thead><tbody>\n")
+				open, cell, end = "<table><thead><tr>", "th", "</tr></thead><tbody>\n"
 				inTable = true
-			} else {
-				b.WriteString("<tr>")
-				for _, c := range cells {
-					b.WriteString("<td>" + html.EscapeString(strings.TrimSpace(c)) + "</td>")
-				}
-				b.WriteString("</tr>\n")
 			}
+			b.WriteString(open)
+			for _, c := range splitTableRow(line) {
+				b.WriteString("<" + cell + ">" + html.EscapeString(c) + "</" + cell + ">")
+			}
+			b.WriteString(end)
 			continue
 		}
-		if inTable {
-			b.WriteString("</tbody></table>\n")
-			inTable = false
-		}
-		if strings.HasPrefix(line, "# ") {
-			b.WriteString("<h1>" + html.EscapeString(strings.TrimSpace(line[2:])) + "</h1>\n")
-		} else if strings.HasPrefix(line, "## ") {
-			b.WriteString("<h2>" + html.EscapeString(strings.TrimSpace(line[3:])) + "</h2>\n")
-		} else if strings.HasPrefix(line, "### ") {
-			b.WriteString("<h3>" + html.EscapeString(strings.TrimSpace(line[4:])) + "</h3>\n")
+		closeTable()
+		if lvl, h := parseMDHeading(line); lvl > 0 {
+			fmt.Fprintf(&b, "<h%d>%s</h%d>\n", lvl, html.EscapeString(h), lvl)
 		} else {
 			b.WriteString("<p>" + html.EscapeString(line) + "</p>\n")
 		}
 	}
-	if inTable {
-		b.WriteString("</tbody></table>\n")
-	}
+	closeTable()
 	b.WriteString("</body>\n</html>\n")
 	return b.String()
+}
+
+// writeCodeBlock writes the lines after an opening fence as <pre><code>,
+// without the closing fence when there is one.
+func writeCodeBlock(b *strings.Builder, code []string, fence string) {
+	if n := len(code); n > 0 {
+		last := strings.TrimSpace(code[n-1])
+		if len(last) >= 3 && strings.Trim(last, fence[:1]) == "" {
+			code = code[:n-1]
+		}
+	}
+	b.WriteString("<pre><code>" + html.EscapeString(strings.Join(code, "\n")) + "</code></pre>\n")
 }
 
 type ragChunk struct {
@@ -117,27 +241,46 @@ type ragChunk struct {
 	Text    string `json:"text"`
 }
 
+// mdToChunksJSON cuts Markdown into one chunk per block. A heading line labels
+// the chunks after it; text on the line right below it starts a new block. A
+// fenced code block stays in one piece.
 func mdToChunksJSON(source, md string) ([]byte, error) {
 	var chunks []ragChunk
 	heading := ""
-	idx := 0
-	for _, block := range strings.Split(md, "\n\n") {
-		t := strings.TrimSpace(block)
-		if t == "" || strings.HasPrefix(t, "<!-- block:") {
-			continue
+	var block []string
+	flush := func() {
+		t := strings.TrimSpace(strings.Join(block, "\n"))
+		block = nil
+		if t == "" {
+			return
 		}
-		if strings.HasPrefix(t, "#") {
-			heading = strings.TrimSpace(strings.TrimLeft(t, "#"))
-			continue
-		}
-		idx++
 		chunks = append(chunks, ragChunk{
-			ID:      fmt.Sprintf("c-%d", idx),
+			ID:      fmt.Sprintf("c-%d", len(chunks)+1),
 			Source:  source,
 			Heading: heading,
 			Text:    t,
 		})
 	}
+	lines := strings.Split(md, "\n")
+	for i := 0; i < len(lines); i++ {
+		if end, ok := docir.CodeFenceEnd(lines, i); ok {
+			block = append(block, lines[i:end]...)
+			i = end - 1
+			continue
+		}
+		line := strings.TrimSpace(lines[i])
+		if line == "" || strings.HasPrefix(line, "<!-- block:") {
+			flush()
+			continue
+		}
+		if lvl, h := parseMDHeading(line); lvl > 0 {
+			flush()
+			heading = h
+			continue
+		}
+		block = append(block, lines[i])
+	}
+	flush()
 	return json.MarshalIndent(chunks, "", "  ")
 }
 
