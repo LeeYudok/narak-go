@@ -7,6 +7,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 // ParseFile opens a .docx archive and parses word/document.xml along with
@@ -18,6 +20,9 @@ func ParseFile(path string) (*Document, error) {
 		return nil, fmt.Errorf("open docx %s: %w", path, err)
 	}
 	defer zr.Close()
+	if err := docir.CheckZipLimits(&zr.Reader); err != nil {
+		return nil, fmt.Errorf("open docx %s: %w", path, err)
+	}
 
 	byName := make(map[string]*zip.File, len(zr.File))
 	var headerNames, footerNames []string

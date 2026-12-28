@@ -8,6 +8,22 @@ import (
 	"io"
 )
 
+// maxStreamBytes 는 스트림 하나를 풀었을 때의 상한이다. 작은 파일이 메모리를
+// 다 쓰게 만드는 압축 폭탄을 막는다. A3 600dpi 컬러 비트맵(약 209MB)은 들어간다.
+const maxStreamBytes int64 = 256 << 20
+
+// maxRowBytes 는 predictor 한 행의 상한이다.
+const maxRowBytes = 16 << 20
+
+// StreamLimitError 는 푼 크기가 상한을 넘은 스트림을 알린다.
+type StreamLimitError struct {
+	Limit int64
+}
+
+func (e *StreamLimitError) Error() string {
+	return fmt.Sprintf("pdf: 스트림을 푼 크기가 상한 %d 바이트를 넘음", e.Limit)
+}
+
 // applyFilters 는 /Filter(또는 배열)와 /DecodeParms 순서대로 스트림 데이터를 디코딩한다.
 // 이미지 코덱 필터(DCTDecode)는 풀지 않고 인코딩된 바이트를 그대로 두며, 그
 // 코덱의 확장자("jpg")를 codec 으로 돌려준다. 이미지 추출은 이 바이트를 그대로 쓴다.
@@ -48,7 +64,7 @@ func applyFilters(d *Document, dict Dict, raw []byte) (data []byte, codec string
 		}
 		switch string(name) {
 		case "FlateDecode", "Fl":
-			data, err = decodeFlate(data, parms)
+			data, err = decodeFlate(data, parms, maxStreamBytes)
 		case "ASCIIHexDecode", "AHx":
 			data, err = decodeASCIIHex(data)
 		case "ASCII85Decode", "A85":
@@ -68,15 +84,19 @@ func applyFilters(d *Document, dict Dict, raw []byte) (data []byte, codec string
 }
 
 // decodeFlate 는 zlib(표준 라이브러리)로 압축 해제하고, 지정된 PNG predictor 를 적용한다.
-func decodeFlate(data []byte, parms Dict) ([]byte, error) {
+// 푼 크기가 limit 를 넘으면 *StreamLimitError 로 끝난다.
+func decodeFlate(data []byte, parms Dict, limit int64) ([]byte, error) {
 	r, err := zlib.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("pdf: flate 해제 실패: %w", err)
 	}
 	defer r.Close()
 	var out bytes.Buffer
-	if _, err := io.Copy(&out, r); err != nil {
+	if _, err := io.Copy(&out, io.LimitReader(r, limit+1)); err != nil {
 		return nil, err
+	}
+	if int64(out.Len()) > limit {
+		return nil, &StreamLimitError{Limit: limit}
 	}
 	if parms != nil && intOf(parms["Predictor"]) > 1 {
 		return applyPredictor(out.Bytes(), parms)
@@ -106,14 +126,12 @@ func applyPredictor(data []byte, parms Dict) ([]byte, error) {
 	if cols <= 0 {
 		cols = 1
 	}
-	bpp := colors * bpc / 8
-	if bpp <= 0 {
-		bpp = 1
+	// 손상된 값으로 데이터보다 훨씬 큰 행 버퍼를 잡지 않는다.
+	if cols > maxRowBytes || colors > maxRowBytes/bpc || cols > maxRowBytes/max(colors*bpc/8, 1) {
+		return nil, fmt.Errorf("pdf: 잘못된 DecodeParms (Columns=%d, Colors=%d, BitsPerComponent=%d)", cols, colors, bpc)
 	}
+	bpp := max(colors*bpc/8, 1)
 	rowBytes := cols * bpp
-	if rowBytes <= 0 {
-		return data, nil
-	}
 
 	prev := make([]byte, rowBytes)
 	out := make([]byte, 0, len(data))

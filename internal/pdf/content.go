@@ -727,6 +727,8 @@ type pageText struct {
 	// glyphs 는 보이는 글자 수, unknown 은 그 가운데 글꼴 정보로 풀지 못한 수다.
 	glyphs, unknown int
 	hints           pageHints
+	// skipped 는 읽지 못해 글이 빠진 콘텐츠 스트림마다의 이유다.
+	skipped []string
 }
 
 // quarterTurns 는 글자가 0, 90, 180, 270도로 누운 쪽을 바로 세우는 행렬이다.
@@ -735,7 +737,8 @@ var quarterTurns = [4][6]float64{{1, 0, 0, 1, 0, 0}, {0, -1, 1, 0, 0, 0}, {-1, 0
 // pageRuns 는 페이지의 콘텐츠 스트림(들)을 실행해 텍스트 런을 반환한다.
 // 글자 대부분이 돌아가 있으면 바로 읽히는 방향으로 좌표를 돌린다.
 func (d *Document) pageRuns(page Dict) pageText {
-	toks := tokenizeContent(d.pageContent(page))
+	content, skipped := d.pageContent(page)
+	toks := tokenizeContent(content)
 	roles := d.contentRoles(page)
 	m := &contentMachine{d: d, page: page, ctm: quarterTurns[0], roles: roles}
 	m.process(toks)
@@ -749,7 +752,7 @@ func (d *Document) pageRuns(page Dict) pageText {
 		}
 	}
 	m.runs = d.visibleRuns(page, m.runs, turn)
-	return pageText{runs: dedupeFakeBoldRuns(m.runs), rules: m.rules, glyphs: m.glyphs, unknown: m.unknown}
+	return pageText{runs: dedupeFakeBoldRuns(m.runs), rules: m.rules, glyphs: m.glyphs, unknown: m.unknown, skipped: skipped}
 }
 
 // maxPageTreeDepth 는 상위 쪽 노드를 거슬러 올라가는 한도다(순환 보호).
@@ -794,22 +797,30 @@ func (d *Document) visibleRuns(page Dict, runs []TextRun, turn [6]float64) []Tex
 }
 
 // pageContent 는 쪽의 콘텐츠 스트림을 이어 붙인다. 연산자와 피연산자가 스트림
-// 경계에 걸쳐 있을 수 있어 하나로 읽는다.
-func (d *Document) pageContent(page Dict) []byte {
+// 경계에 걸쳐 있을 수 있어 하나로 읽는다. 읽지 못한 스트림은 건너뛰고 이유를
+// 함께 돌려준다. Contents 가 없는 빈 쪽은 정상이다.
+func (d *Document) pageContent(page Dict) ([]byte, []string) {
+	skipped := []string{}
+	if page["Contents"] == nil {
+		return []byte{}, skipped
+	}
 	parts, ok := d.array(page["Contents"])
 	if !ok {
 		data, err := d.streamBytes(page["Contents"])
 		if err != nil {
-			return []byte{}
+			return []byte{}, append(skipped, err.Error())
 		}
-		return data
+		return data, skipped
 	}
 	var buf bytes.Buffer
 	for _, c := range parts {
-		if data, err := d.streamBytes(c); err == nil {
-			buf.Write(data)
-			buf.WriteByte('\n')
+		data, err := d.streamBytes(c)
+		if err != nil {
+			skipped = append(skipped, err.Error())
+			continue
 		}
+		buf.Write(data)
+		buf.WriteByte('\n')
 	}
-	return buf.Bytes()
+	return buf.Bytes(), skipped
 }
