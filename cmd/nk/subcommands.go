@@ -40,8 +40,6 @@ Commands:
   classify, f  Sort files into format folders by content
   detect, d    Probe file format by content (tab-separated output)
   check, k     Check conversion quality (chars, tables, scanned detection)
-  report, r    Build, scaffold (-init), or strictly lint (-check/-strict) HWPX reports
-  template, t  Extract reusable HWPX cover/chapter template from .hwp or .hwpx
   version      Show version (also --version)
   help         Show this help
 
