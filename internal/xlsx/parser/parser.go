@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"narak/internal/detect"
+	"narak/internal/docir"
 	"narak/internal/xls"
 	"narak/internal/xlsx/model"
 	"sort"
@@ -26,6 +27,9 @@ func Open(path string) (model.Workbook, error) {
 		return wb, fmt.Errorf(`open zip %s: %w`, path, err)
 	}
 	defer zr.Close()
+	if err := docir.CheckZipLimits(&zr.Reader); err != nil {
+		return wb, fmt.Errorf(`open zip %s: %w`, path, err)
+	}
 	ss := parseStyles(zr)
 	sst := sharedStrings(zr)
 	ordered := workbookSheets(zr)

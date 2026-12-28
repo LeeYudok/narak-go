@@ -10,10 +10,13 @@ import (
 	"archive/zip"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 const maxRepeat = 256
@@ -406,6 +409,10 @@ func openDocument(path string) (*element, *zip.ReadCloser, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
 		return nil, nil, err
+	}
+	if err := docir.CheckZipLimits(&zr.Reader); err != nil {
+		zr.Close()
+		return nil, nil, fmt.Errorf("odf: open %s: %w", path, err)
 	}
 	var rc io.ReadCloser
 	for _, f := range zr.File {

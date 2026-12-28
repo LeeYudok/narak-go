@@ -46,6 +46,9 @@ func (Codec) Decode(b []byte) (*docir.Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open odt zip: %w", err)
 	}
+	if err := docir.CheckZipLimits(zr); err != nil {
+		return nil, fmt.Errorf("open odt zip: %w", err)
+	}
 	var contentFile *zip.File
 	for _, f := range zr.File {
 		if f.Name == "content.xml" {

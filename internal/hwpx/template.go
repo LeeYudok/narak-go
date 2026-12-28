@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
-	"io"
 	"strings"
 
 	"narak/internal/docir"
@@ -20,18 +19,18 @@ func MergeTemplate(tplBytes []byte, body *docir.Document, vars map[string]string
 		return nil, fmt.Errorf("hwpx template: open zip: %w", err)
 	}
 
+	if err := checkZipEntryCount(zr, MaxZipEntries); err != nil {
+		return nil, fmt.Errorf("hwpx template: %w", err)
+	}
+	remaining := MaxDocDecompressedBytes
 	entries := make(map[string][]byte, len(zr.File))
 	order := make([]string, 0, len(zr.File))
 	for _, f := range zr.File {
-		rc, err := f.Open()
+		data, err := readZipEntryLimited(f, min(MaxEntryDecompressedBytes, remaining))
 		if err != nil {
-			return nil, fmt.Errorf("hwpx template: open %s: %w", f.Name, err)
+			return nil, fmt.Errorf("hwpx template: read %s: %w", f.Name, err)
 		}
-		data, rerr := io.ReadAll(rc)
-		rc.Close()
-		if rerr != nil {
-			return nil, fmt.Errorf("hwpx template: read %s: %w", f.Name, rerr)
-		}
+		remaining -= int64(len(data))
 		entries[f.Name] = data
 		order = append(order, f.Name)
 	}
@@ -112,14 +111,9 @@ func TemplateSlots(tplBytes []byte) ([]string, error) {
 		if f.Name != "Contents/section0.xml" {
 			continue
 		}
-		rc, err := f.Open()
+		data, err := readZipEntryLimited(f, MaxEntryDecompressedBytes)
 		if err != nil {
-			return nil, fmt.Errorf("hwpx template: open %s: %w", f.Name, err)
-		}
-		data, rerr := io.ReadAll(rc)
-		rc.Close()
-		if rerr != nil {
-			return nil, fmt.Errorf("hwpx template: read %s: %w", f.Name, rerr)
+			return nil, fmt.Errorf("hwpx template: read %s: %w", f.Name, err)
 		}
 		s := string(data)
 		seen := make(map[string]bool)

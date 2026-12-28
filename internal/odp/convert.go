@@ -102,6 +102,9 @@ func OpenFile(path string) (*Document, error) {
 		return nil, fmt.Errorf("odp: open zip %s: %w", path, err)
 	}
 	defer zr.Close()
+	if err := docir.CheckZipLimits(&zr.Reader); err != nil {
+		return nil, fmt.Errorf("odp: open zip %s: %w", path, err)
+	}
 	rc, err := openContentXML(zr)
 	if err != nil {
 		return nil, err

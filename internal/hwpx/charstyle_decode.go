@@ -2,6 +2,7 @@ package hwpx
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -33,11 +34,10 @@ func readHeaderRefs(zf *zip.File) (decodeRefs, error) {
 		paraStyles:  map[string]docir.ParaStyle{},
 		borderFills: map[string]decodedBorderFill{},
 	}
-	rc, err := zf.Open()
+	data, err := readZipEntryLimited(zf, MaxEntryDecompressedBytes)
 	if err != nil {
 		return refs, err
 	}
-	defer rc.Close()
 	hangulFonts := map[string]string{}
 	charFont := map[string]string{} // charPr id to its hangul fontRef
 	inHangul := false
@@ -58,7 +58,7 @@ func readHeaderRefs(zf *zip.File) (decodeRefs, error) {
 	var curHeadCharRef string
 	var paraHeadBuf strings.Builder
 	var headCharRefs []headCharRef
-	dec := xml.NewDecoder(rc)
+	dec := xml.NewDecoder(bytes.NewReader(data))
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
