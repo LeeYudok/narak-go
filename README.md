@@ -244,7 +244,7 @@ go run ./scripts/go/convert [-root samples-docs] [-out output-md] [-keep-exe]
 
 ### MCP 변환 서버 (`cmd/mcp-convert`)
 
-stdio JSON-RPC MCP 서버다. 도구는 `convert_pdf`(PDF)와 `convert_office`(`.xlsx`/`.xlsm`/`.xls`) 두 개이며, `-root`(기본: 현재 디렉터리) 밖의 파일은 거부한다.
+stdio JSON-RPC MCP 서버다. 도구는 `convert_pdf`(PDF)와 `convert_office`(`.xlsx`/`.xlsm`/`.xls`) 두 개이며, `-root`(기본: 현재 디렉터리) 밖의 파일은 거부한다. `out_dir`도 `-root` 안이어야 하며 상대 경로는 루트 기준이다. Fasoo DRM 문서를 풀려면 서버를 `-unlock-tool <해제 도구 경로>`로 실행한다.
 
 ```bash
 go build -o mcp-convert ./cmd/mcp-convert

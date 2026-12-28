@@ -27,7 +27,7 @@ func TestPAE_ConvertMCP_CallLog_Spec(t *testing.T) {
 	for _, c := range calls {
 		in.WriteString(c + "\n")
 	}
-	if err := NewServer(root, &logBuf).Run(&in, &out); err != nil {
+	if err := NewServer(root, "", &logBuf).Run(&in, &out); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if strings.Contains(out.String(), `"tool":`) {
@@ -77,7 +77,7 @@ func TestConvertMCPCallLogOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logBuf bytes.Buffer
-	s := NewServer(root, &logBuf)
+	s := NewServer(root, "", &logBuf)
 	s.tools["echo_path"] = toolSpec{name: "echo_path", run: func(a map[string]any) (any, error) {
 		return map[string]any{"markdown": body}, nil
 	}}
