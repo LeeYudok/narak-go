@@ -39,9 +39,10 @@ func isNumStart(c byte) bool {
 	return c == '-' || c == '+' || c == '.' || (c >= '0' && c <= '9')
 }
 
-// tokenizeContent 는 콘텐츠 스트림 바이트를 토큰 목록으로 만든다.
-func tokenizeContent(data []byte) []cTok {
-	var toks []cTok
+// scanContent 는 콘텐츠 스트림 바이트를 앞에서부터 읽어 토큰을 하나씩 emit 에 넘긴다.
+// 스트림 전체의 토큰 목록을 만들지 않으므로 선과 도형이 수백만 개인 쪽도
+// 메모리가 스트림 크기만큼 늘지 않는다.
+func scanContent(data []byte, emit func(cTok)) {
 	l := &lexer{b: data}
 	for {
 		l.skipWS()
@@ -52,19 +53,19 @@ func tokenizeContent(data []byte) []cTok {
 		switch {
 		case c == '(':
 			if s, err := l.parseLiteralString(); err == nil {
-				toks = append(toks, cTok{typ: 2, str: []byte(s)})
+				emit(cTok{typ: 2, str: []byte(s)})
 			}
 		case c == '<':
 			if l.i+1 < len(data) && data[l.i+1] == '<' {
 				props, err := l.parseDict()
 				if err != nil {
-					return toks
+					return
 				}
 				if mcid, ok := props["MCID"].(float64); ok {
-					toks = append(toks, cTok{typ: 5, num: mcid})
+					emit(cTok{typ: 5, num: mcid})
 				}
 			} else if s, err := l.parseHexString(); err == nil {
-				toks = append(toks, cTok{typ: 2, str: []byte(s)})
+				emit(cTok{typ: 2, str: []byte(s)})
 			}
 		case c == '[':
 			arr, _ := l.parseArray()
@@ -77,14 +78,14 @@ func tokenizeContent(data []byte) []cTok {
 					ca = append(ca, cTok{typ: 2, str: []byte(t)})
 				}
 			}
-			toks = append(toks, cTok{typ: 3, arr: ca})
+			emit(cTok{typ: 3, arr: ca})
 		case c == '/':
 			if n, err := l.parseName(); err == nil {
-				toks = append(toks, cTok{typ: 4, str: []byte(n)})
+				emit(cTok{typ: 4, str: []byte(n)})
 			}
 		case isNumStart(c):
 			if f, err := l.parseNumber(); err == nil {
-				toks = append(toks, cTok{typ: 1, num: f})
+				emit(cTok{typ: 1, num: f})
 			}
 		default:
 			op := l.readToken()
@@ -95,10 +96,9 @@ func tokenizeContent(data []byte) []cTok {
 			if op == "BI" {
 				skipInlineImage(data, &l.i)
 			}
-			toks = append(toks, cTok{typ: 0, op: op})
+			emit(cTok{typ: 0, op: op})
 		}
 	}
-	return toks
 }
 
 // skipInlineImage 는 BI..EI 인라인 이미지 데이터를 건너뛴다.
@@ -170,16 +170,16 @@ type contentMachine struct {
 	turned [4]int
 }
 
-func (m *contentMachine) process(toks []cTok) {
+func (m *contentMachine) process(data []byte) {
 	var pending []cTok
-	for _, tk := range toks {
+	scanContent(data, func(tk cTok) {
 		if tk.typ == 0 {
 			m.eval(tk.op, pending)
 			pending = nil
-			continue
+			return
 		}
 		pending = append(pending, tk)
-	}
+	})
 }
 
 func (m *contentMachine) eval(op string, p []cTok) {
@@ -369,7 +369,16 @@ func (m *contentMachine) drawForm(name string) {
 	if err != nil {
 		return
 	}
-	obj, err := m.d.resolveRef(xobjects[name])
+	ref := xobjects[name]
+	if r, ok := ref.(Ref); ok {
+		// 그림 XObject 는 풀지 않고 사전만 보고 건너뛴다.
+		if dict, ok := m.d.streamDict(r); ok {
+			if subtype, _ := resolveName(m.d, dict["Subtype"]); subtype != "Form" {
+				return
+			}
+		}
+	}
+	obj, err := m.d.resolveRef(ref)
 	if err != nil {
 		return
 	}
@@ -394,7 +403,7 @@ func (m *contentMachine) drawForm(name string) {
 	if _, ok := form.Dict["StructParents"]; ok {
 		m.roles = m.d.contentRoles(form.Dict)
 	}
-	m.process(tokenizeContent(form.Data))
+	m.process(form.Data)
 	m.page, m.fonts, m.stack = saved.page, saved.fonts, saved.stack
 	m.roles, m.marks = saved.roles, saved.marks
 	m.ctm, m.text, m.formDepth = saved.ctm, saved.text, saved.formDepth
@@ -738,16 +747,15 @@ var quarterTurns = [4][6]float64{{1, 0, 0, 1, 0, 0}, {0, -1, 1, 0, 0, 0}, {-1, 0
 // 글자 대부분이 돌아가 있으면 바로 읽히는 방향으로 좌표를 돌린다.
 func (d *Document) pageRuns(page Dict) pageText {
 	content, skipped := d.pageContent(page)
-	toks := tokenizeContent(content)
 	roles := d.contentRoles(page)
 	m := &contentMachine{d: d, page: page, ctm: quarterTurns[0], roles: roles}
-	m.process(toks)
+	m.process(content)
 	turn := quarterTurns[0]
 	for dir, n := range m.turned {
 		if dir > 0 && n > m.glyphs/2 {
 			turn = quarterTurns[dir]
 			m = &contentMachine{d: d, page: page, ctm: turn, roles: roles}
-			m.process(toks)
+			m.process(content)
 			break
 		}
 	}

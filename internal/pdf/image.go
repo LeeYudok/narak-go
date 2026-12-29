@@ -53,7 +53,8 @@ func (im pageImage) encoded() ([]byte, string, error) {
 		return im.jpeg, "jpg", nil
 	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, im.pixels); err != nil {
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := enc.Encode(&buf, im.pixels); err != nil {
 		return nil, "", err
 	}
 	return buf.Bytes(), "png", nil

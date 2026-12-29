@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -79,7 +80,7 @@ func Probe(path string) (detect.Result, error) {
 func convertAs(path, outDir string, f detect.Format, rep *Report) error {
 	switch f {
 	case detect.FormatXLS, detect.FormatXLSX:
-		return convertSheetFile(path, outDir, f)
+		return convertSheetFile(path, outDir, f, rep)
 	case detect.FormatHWPX:
 		return convertHWPX(path, outDir, rep)
 	case detect.FormatHWPML:
@@ -122,17 +123,41 @@ var ErrEmptyOutput = errors.New("markdown: 변환 결과가 비어 있습니다"
 // checkOutput fails with ErrEmptyOutput and removes the file when the
 // Markdown written to out is blank.
 func checkOutput(out string) error {
-	b, err := os.ReadFile(out)
+	blank, err := blankFile(out)
 	if err != nil {
 		return fmt.Errorf("read output %s: %w", out, err)
 	}
-	if len(bytes.TrimSpace(b)) > 0 {
+	if !blank {
 		return nil
 	}
 	if err := os.Remove(out); err != nil {
 		return fmt.Errorf("%w: %s (remove: %v)", ErrEmptyOutput, filepath.Base(out), err)
 	}
 	return fmt.Errorf("%w: %s", ErrEmptyOutput, filepath.Base(out))
+}
+
+// blankFile reports whether the file at path holds only white space. It reads
+// in small chunks and stops at the first other byte, so a large output is
+// never loaded whole.
+func blankFile(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := f.Read(buf)
+		if len(bytes.TrimSpace(buf[:n])) > 0 {
+			return false, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 }
 
 // Supported reports whether path carries one of the file extensions narak
@@ -383,7 +408,7 @@ func convertHWP3(path, outDir string, rep *Report) error {
 
 // convertSheetFile reads a workbook (xlsx or xls, per format) and writes
 // Markdown tables.
-func convertSheetFile(path, outDir string, format detect.Format) error {
+func convertSheetFile(path, outDir string, format detect.Format, rep *Report) error {
 	sheets, err := parseSheets(path, format)
 	if err != nil {
 		return err
@@ -398,10 +423,16 @@ func convertSheetFile(path, outDir string, format detect.Format) error {
 		return fmt.Errorf(`create output: %w`, err)
 	}
 	defer f.Close()
+	w := bufio.NewWriter(f)
+	budget := newTextBudget()
 	for i, s := range sheets {
-		if err := writeSheet(f, s, imgRefs[i]); err != nil {
+		if err := writeSheetWithin(w, s, imgRefs[i], budget); err != nil {
 			return err
 		}
+	}
+	rep.Warnings = append(rep.Warnings, budget.warnings()...)
+	if err := w.Flush(); err != nil {
+		return fmt.Errorf(`write output: %w`, err)
 	}
 	return nil
 }
@@ -470,8 +501,9 @@ func ConvertDetectedToMarkdown(path, outDir string, r detect.Result) (string, er
 		return "", err
 	}
 	var sb strings.Builder
+	budget := newTextBudget()
 	for i, s := range sheets {
-		if err := writeSheet(&sb, s, imgRefs[i]); err != nil {
+		if err := writeSheetWithin(&sb, s, imgRefs[i], budget); err != nil {
 			return "", err
 		}
 	}
@@ -514,7 +546,13 @@ func writeTableBlock(w io.Writer, s model.Sheet) error {
 // Any anchored images (imgRefs) are appended below the tables so image-only
 // sheets still produce output.
 func writeSheet(w io.Writer, s model.Sheet, imgRefs []string) error {
-	grid := cellGrid(s)
+	return writeSheetWithin(w, s, imgRefs, newTextBudget())
+}
+
+// writeSheetWithin is writeSheet with the cell text charged to budget, which
+// the caller shares between the sheets of one workbook.
+func writeSheetWithin(w io.Writer, s model.Sheet, imgRefs []string, budget *textBudget) error {
+	grid := cellGrid(s, budget)
 	regions := regions(grid)
 	if len(regions) == 0 && len(imgRefs) == 0 && len(s.Charts) == 0 && len(s.Comments) == 0 {
 		return nil
@@ -523,12 +561,9 @@ func writeSheet(w io.Writer, s model.Sheet, imgRefs []string) error {
 		fmt.Fprintln(w, `## `+s.Name)
 	}
 	for _, reg := range regions {
-		t := tableForRegion(grid, reg, s.Merges)
-		if t == `` {
-			continue
+		if err := writeRegionTable(w, grid, reg, s.Merges); err != nil {
+			return err
 		}
-		fmt.Fprintln(w, t)
-		fmt.Fprintln(w)
 	}
 	for _, ref := range imgRefs {
 		fmt.Fprintln(w, ref)
@@ -642,7 +677,7 @@ type grid struct {
 
 // cellGrid materialises a sheet into a dense grid, expanding merged ranges and
 // trimming trailing fully-empty rows/columns.
-func cellGrid(s model.Sheet) *grid {
+func cellGrid(s model.Sheet, budget *textBudget) *grid {
 	rows := len(s.Rows)
 	cols := 0
 	for _, r := range s.Rows {
@@ -679,7 +714,7 @@ func cellGrid(s model.Sheet) *grid {
 						txt = `FALSE`
 					}
 				}
-				g.rows[ri][c.Col] = oneLine(txt)
+				g.rows[ri][c.Col] = budget.take(oneLine(txt))
 			}
 		}
 	}
@@ -789,23 +824,21 @@ func regions(g *grid) []region {
 	return out
 }
 
-// tableForRegion renders one region as a GFM table. The region's first row is
-// the header; the first grid row of a sheet is already the header row, so it
-// is emitted with a separator line beneath it.
-func tableForRegion(g *grid, reg region, merges []model.MergeRange) string {
+// writeRegionTable writes one region as a GFM table followed by a blank
+// line. The region's first row is the header; the first grid row of a sheet
+// is already the header row, so it is emitted with a separator line beneath
+// it. Rows go to w one at a time, so a large sheet is never held as one
+// string.
+func writeRegionTable(w io.Writer, g *grid, reg region, merges []model.MergeRange) error {
 	h := reg.r1 - reg.r0 + 1
 	c := reg.c1 - reg.c0 + 1
 	if h == 0 || c == 0 {
-		return ``
+		return nil
 	}
 	// Pad every row to the region width.
-	var cells [][]string
+	cells := make([][]string, 0, h)
 	for r := reg.r0; r <= reg.r1; r++ {
-		row := make([]string, c)
-		for cc := 0; cc < c; cc++ {
-			row[cc] = g.rows[r][reg.c0+cc]
-		}
-		cells = append(cells, row)
+		cells = append(cells, g.rows[r][reg.c0:reg.c1+1])
 	}
 	var localMerges []model.MergeRange
 	for _, m := range merges {
@@ -817,22 +850,33 @@ func tableForRegion(g *grid, reg region, merges []model.MergeRange) string {
 			})
 		}
 	}
+	bw := bufio.NewWriter(w)
 	if docir.HasMergedCells(h, c, localMerges) {
-		var b strings.Builder
-		docir.WriteHTMLTable(&b, cells, localMerges)
-		return b.String()
+		docir.WriteHTMLTable(bw, cells, localMerges)
+		bw.WriteString("\n\n")
+		return bw.Flush()
 	}
 	// Use the first row as header for the table.
-	var b strings.Builder
-	b.WriteString(`|` + strings.Join(mdRow(cells[0]), `|`) + `|` + "\n")
-	b.WriteString(`|` + strings.Repeat(`---|`, c) + "\n")
+	writeMDRow(bw, cells[0])
+	bw.WriteString(`|` + strings.Repeat(`---|`, c) + "\n")
 	for _, row := range cells[1:] {
 		if emptyRow(row) {
 			continue
 		}
-		b.WriteString(`|` + strings.Join(mdRow(row), `|`) + `|` + "\n")
+		writeMDRow(bw, row)
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	bw.WriteString("\n")
+	return bw.Flush()
+}
+
+// writeMDRow writes one GFM table row, followed by a newline.
+func writeMDRow(w *bufio.Writer, cells []string) {
+	w.WriteByte('|')
+	for _, c := range cells {
+		w.WriteString(mdText(c))
+		w.WriteByte('|')
+	}
+	w.WriteByte('\n')
 }
 
 func mdRow(cells []string) []string {

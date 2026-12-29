@@ -112,7 +112,7 @@ endbfchar`,
 				"Subtype": Name("Type0"), "ToUnicode": cmap,
 			}}}}
 			m := contentMachine{d: &Document{}, page: page}
-			m.process(tokenizeContent([]byte("BT /F1 12 Tf " + tt.encoded + " Tj ET")))
+			m.process([]byte("BT /F1 12 Tf " + tt.encoded + " Tj ET"))
 			if len(m.runs) != 1 {
 				t.Fatalf("got %d text runs, want 1", len(m.runs))
 			}

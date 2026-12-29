@@ -383,6 +383,10 @@ func countContentChars(md string) int {
 }
 
 func writeFormattedOutput(mdPath, rel, format string, anchors bool) error {
+	if !anchors && (format == "" || format == "md") {
+		// The staged Markdown is already the output: no need to load it.
+		return nil
+	}
 	raw, err := os.ReadFile(mdPath)
 	if err != nil {
 		return err

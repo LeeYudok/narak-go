@@ -47,3 +47,25 @@ func TestPAE_PPT_CorruptedUserEdit_Spec(t *testing.T) {
 		})
 	}
 }
+
+// 손상되거나 암호화된 스트림의 레코드 길이 필드는 수 GB를 가리킬 수 있다.
+// readRecord 는 그만큼 할당하지 않고, 남은 스트림보다 긴 레코드를 오류로 끝내야 한다.
+func TestPAE_PPT_RecordLengthBeyondStream_Spec(t *testing.T) {
+	var hdr [headerSize]byte
+	binary.LittleEndian.PutUint16(hdr[2:4], uint16(recordTypeDocument))
+	binary.LittleEndian.PutUint32(hdr[4:8], 0xAE0773D7) // 약 2.9 GB
+	data := append(hdr[:], []byte("short body")...)
+	allocs := testing.AllocsPerRun(1, func() {
+		if _, err := readRecord(bytes.NewReader(data), 0, recordTypeUnspecified); err != errRecordTooLong {
+			t.Fatalf("readRecord err = %v, want errRecordTooLong", err)
+		}
+	})
+	if allocs > 4 {
+		t.Fatalf("readRecord allocated %v times for a record past the stream", allocs)
+	}
+	ok := pptRecordBytes(0, recordTypeTextBytesAtom, []byte("Hello"))
+	r, err := readRecord(bytes.NewReader(ok), 0, recordTypeTextBytesAtom)
+	if err != nil || string(r.data) != "Hello" {
+		t.Fatalf("readRecord(valid) = %q, %v", r.data, err)
+	}
+}

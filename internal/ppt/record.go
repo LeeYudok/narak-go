@@ -45,6 +45,10 @@ func (r recordType) lowerPart() byte {
 
 var errMismatchRecordType = errors.New("ppt: mismatch record type")
 
+// errRecordTooLong 는 레코드 헤더가 밝힌 길이가 남은 스트림보다 길 때 돌려준다.
+// 손상되거나 암호화된 스트림의 길이 필드를 믿고 수 GB를 할당하지 않기 위한 검사다.
+var errRecordTooLong = errors.New("ppt: record length exceeds stream")
+
 // record 는 하나의 MS-PPT 레코드로, 8바이트 헤더와 데이터로 이루어진다.
 type record struct {
 	header [headerSize]byte
@@ -73,7 +77,15 @@ func readRecord(f io.ReaderAt, offset int64, wantedType recordType) (record, err
 	if err != nil {
 		return record{}, err
 	}
-	r.data = make([]byte, r.length())
+	n := int64(r.length())
+	if n > 0 {
+		// 할당하기 전에 레코드 끝 바이트가 실제로 있는지 확인한다.
+		var last [1]byte
+		if _, err := f.ReadAt(last[:], offset+headerSize+n-1); err != nil {
+			return record{}, errRecordTooLong
+		}
+	}
+	r.data = make([]byte, n)
 	if _, err := f.ReadAt(r.data, offset+headerSize); err != nil {
 		return record{}, err
 	}

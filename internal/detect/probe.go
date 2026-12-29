@@ -380,15 +380,84 @@ func probeCFB(ra io.ReaderAt, size int64, r *Result) {
 		r.Format, r.Reason = FormatDOC, "cfb stream WordDocument"
 	case has("PowerPoint Document"):
 		r.Format, r.Reason = FormatPPT, "cfb stream PowerPoint Document"
+		if pptEncrypted(root.Find("Current User")) {
+			r.Encrypted = true
+			r.Reason += " (encrypted CurrentUserAtom)"
+		}
 	case has("Workbook"):
 		r.Format, r.Reason = FormatXLS, "cfb stream Workbook"
+		if xlsEncrypted(root.Find("Workbook")) {
+			r.Encrypted = true
+			r.Reason += " (FILEPASS record)"
+		}
 	case has("Book"):
 		r.Format, r.Reason = FormatXLS, "cfb stream Book (BIFF5)"
+		if xlsEncrypted(root.Find("Book")) {
+			r.Encrypted = true
+			r.Reason += " (FILEPASS record)"
+		}
 	case has("__properties_version1.0"):
 		r.Format, r.Reason = FormatMSG, "cfb stream __properties_version1.0"
 	default:
 		r.Reason = "cfb without a known document stream"
 	}
+}
+
+// pptEncryptedToken is the CurrentUserAtom headerToken of a PowerPoint file
+// encrypted with RC4 CryptoAPI ([MS-PPT] 2.3.2); plain files use 0xE391C05F.
+const pptEncryptedToken = 0xF3D1C4DF
+
+// pptEncrypted reports whether the "Current User" stream marks the
+// presentation as encrypted. Only its first 16 bytes are read.
+func pptEncrypted(cur *cfb.Entry) bool {
+	if cur == nil {
+		return false
+	}
+	s, err := cur.Open()
+	if err != nil {
+		return false
+	}
+	var b [16]byte
+	if n, _ := s.ReadAt(b[:], 0); n < len(b) {
+		return false
+	}
+	return binary.LittleEndian.Uint32(b[12:16]) == pptEncryptedToken
+}
+
+// xlsProbeLimit caps how much of the workbook stream the probe scans for a
+// FILEPASS record, which follows the globals BOF within the first records.
+const xlsProbeLimit = 8 << 10
+
+const (
+	biffEOF      = 0x000A
+	biffFilePass = 0x002F
+)
+
+// xlsEncrypted reports whether the workbook globals carry a FILEPASS record
+// before their EOF record. Only the first xlsProbeLimit bytes are read.
+func xlsEncrypted(book *cfb.Entry) bool {
+	if book == nil {
+		return false
+	}
+	s, err := book.Open()
+	if err != nil {
+		return false
+	}
+	buf := make([]byte, min(s.Size(), xlsProbeLimit))
+	n, _ := s.ReadAt(buf, 0)
+	buf = buf[:n]
+	for off := 0; off+4 <= len(buf); {
+		typ := binary.LittleEndian.Uint16(buf[off:])
+		length := int(binary.LittleEndian.Uint16(buf[off+2:]))
+		switch typ {
+		case biffFilePass:
+			return true
+		case biffEOF:
+			return false
+		}
+		off += 4 + length
+	}
+	return false
 }
 
 // zipProbeLimit caps how much of one ZIP entry the probe reads.
