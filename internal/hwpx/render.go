@@ -28,9 +28,8 @@ type Block struct {
 // document, in document order. A paragraph reads as it does on the page: with
 // the number or bullet in front of it and the text of the controls inside it.
 // Text boxes follow the paragraph that anchors them, footnotes end their
-// section and endnotes the document. Running headers, footers and hidden
-// comments are left out, as in the HWP 5.0 output. A document whose sections
-// hold no text or table has no blocks; a file without any section is an error.
+// section and endnotes the document. Running headers and footers are used
+// only if the entire document has no body blocks. Hidden comments are skipped; a file without any section is an error.
 func ParseBlocks(path string) ([]Block, error) {
 	blocks, _, err := ParseBlocksWarnings(path)
 	return blocks, err
@@ -91,7 +90,11 @@ func readBlocks(path string) ([]Block, error) {
 	if sections == 0 {
 		return nil, fmt.Errorf(`no section found in %s`, path)
 	}
-	return append(blocks, b.endnotes...), nil
+	blocks = append(blocks, b.endnotes...)
+	if len(blocks) == 0 {
+		return b.running, nil
+	}
+	return blocks, nil
 }
 
 // maxNesting bounds how deep paragraphs may sit inside each other (a table in
@@ -111,6 +114,7 @@ type bodyReader struct {
 	depth     int
 	footnotes []Block
 	endnotes  []Block
+	running   []Block
 }
 
 func (b *bodyReader) section(zf *zip.File) ([]Block, error) {
@@ -228,7 +232,9 @@ func (b *bodyReader) paragraph(start xml.StartElement) ([]Block, error) {
 				if sub, err = b.tableBlocks(); err == nil {
 					blocks = append(blocks, sub...)
 				}
-			case "header", "footer", "hiddenComment":
+			case "header", "footer":
+				err = b.readRunningText(elemName(t.Name, "header", "footer"))
+			case "hiddenComment":
 				err = b.dec.Skip()
 			case "footNote":
 				err = b.note(t, "footNote", &text)
@@ -472,4 +478,18 @@ func (b *bodyReader) cell() (cell, error) {
 			}
 		}
 	}
+}
+
+func (b *bodyReader) readRunningText(name string) error {
+	nested := bodyReader{dec: b.dec, refs: b.refs, depth: b.depth, counter: docir.NewListCounter(b.refs.numberings, b.refs.bullets)}
+	lines, err := nested.lines(name)
+	if err != nil {
+		return err
+	}
+	for _, line := range lines {
+		if s := strings.TrimSpace(line); s != "" {
+			b.running = append(b.running, Block{Paragraph: s})
+		}
+	}
+	return nil
 }

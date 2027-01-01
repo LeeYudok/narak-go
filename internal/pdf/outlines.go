@@ -22,7 +22,7 @@ const (
 // Outlines extracts the document's bookmark hierarchy from /Root -> /Outlines.
 // Returns nil when the document has no outlines or the tree is malformed.
 func (d *Document) Outlines() []OutlineItem {
-	if d == nil || d.root == nil {
+	if d == nil || d.root.kind == objNull {
 		return nil
 	}
 	catalog, err := resolveDict(d, d.root)
@@ -48,8 +48,8 @@ func (d *Document) walkOutlineChildren(parent Dict, depth int, visited map[Ref]b
 		return
 	}
 	cur, ok := parent["First"]
-	for ok && cur != nil && len(*out) < maxOutlineItems {
-		if ref, isRef := cur.(Ref); isRef {
+	for ok && cur.kind != objNull && len(*out) < maxOutlineItems {
+		if ref, isRef := cur.asRef(); isRef {
 			if visited[ref] {
 				return
 			}
@@ -62,7 +62,7 @@ func (d *Document) walkOutlineChildren(parent Dict, depth int, visited map[Ref]b
 		if titleObj, hasTitle := dict["Title"]; hasTitle {
 			resolved, err := d.resolveRef(titleObj)
 			if err == nil {
-				if raw, isStr := resolved.(string); isStr {
+				if raw, isStr := resolved.asString(); isStr {
 					if title := decodePDFOutlineTitle(raw); title != "" {
 						*out = append(*out, OutlineItem{Title: title, Depth: depth, Page: d.bookmarkPage(dict)})
 					}
@@ -95,14 +95,14 @@ func (d *Document) destPage(holder Dict, key string) int {
 	if err != nil {
 		return 0
 	}
-	if name, ok := dest.(string); ok {
+	if name, ok := dest.asString(); ok {
 		return d.namedDests()[name]
 	}
-	if name, ok := dest.(Name); ok {
+	if name, ok := dest.asName(); ok {
 		return d.namedDests()[string(name)]
 	}
-	if inner, ok := dest.(Dict); ok {
-		if _, nested := inner["D"].(Dict); nested {
+	if inner, ok := dest.asDict(); ok {
+		if _, nested := inner["D"].asDict(); nested {
 			return 0
 		}
 		dest = inner["D"]
@@ -111,7 +111,7 @@ func (d *Document) destPage(holder Dict, key string) int {
 	if !ok || len(parts) == 0 {
 		return 0
 	}
-	page, _ := parts[0].(Ref)
+	page, _ := parts[0].asRef()
 	return d.pageNumbers[page.Num]
 }
 
@@ -146,7 +146,7 @@ func (d *Document) walkNamedDests(node Dict, depth int) {
 	}
 	names, _ := d.array(node["Names"])
 	for i := 0; i+1 < len(names); i += 2 {
-		if name, ok := names[i].(string); ok {
+		if name, ok := names[i].asString(); ok {
 			d.addNamedDest(name, Dict{"D": names[i+1]}, "D")
 		}
 	}
@@ -165,10 +165,10 @@ func (d *Document) addNamedDest(name string, holder Dict, key string) {
 	if err != nil {
 		return
 	}
-	if _, ok := dest.(string); ok {
+	if _, ok := dest.asString(); ok {
 		return
 	}
-	if _, ok := dest.(Name); ok {
+	if _, ok := dest.asName(); ok {
 		return
 	}
 	if page := d.destPage(holder, key); page > 0 {

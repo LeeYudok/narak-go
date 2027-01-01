@@ -19,23 +19,23 @@ func TestApplyFilters(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		filter any
+		filter object
 		input  []byte
 		want   []byte
 		codec  string
 		err    bool
 	}{
-		{"unfiltered", nil, raw, raw, "", false},
-		{"ASCIIHex odd nibble", Name("AHx"), []byte("41 4>"), []byte{'A', '@'}, "", false},
-		{"ASCIIHex invalid digit", Name("AHx"), []byte("4x>"), nil, "", true},
-		{"ASCII85 groups and tail", Name("A85"), []byte("z 87cURD_*#TDfTZ)+T~>"), append([]byte{0, 0, 0, 0}, raw...), "", false},
-		{"ASCII85 invalid character", Name("A85"), []byte("v~>"), nil, "", true},
-		{"hex then flate", []any{Name("ASCIIHexDecode"), Name("FlateDecode")}, []byte(hex.EncodeToString(compressed.Bytes()) + ">"), raw, "", false},
-		{"JPEG passthrough", Name("DCTDecode"), raw, raw, "jpg", false},
-		{"JPEG must be last", []any{Name("DCTDecode"), Name("ASCIIHexDecode")}, raw, nil, "", true},
-		{"malformed filter name", true, raw, nil, "", true},
-		{"unknown filter", Name("Unknown"), raw, nil, "", true},
-		{"invalid zlib", Name("FlateDecode"), raw, nil, "", true},
+		{"unfiltered", object{}, raw, raw, "", false},
+		{"ASCIIHex odd nibble", nameObject("AHx"), []byte("41 4>"), []byte{'A', '@'}, "", false},
+		{"ASCIIHex invalid digit", nameObject("AHx"), []byte("4x>"), nil, "", true},
+		{"ASCII85 groups and tail", nameObject("A85"), []byte("z 87cURD_*#TDfTZ)+T~>"), append([]byte{0, 0, 0, 0}, raw...), "", false},
+		{"ASCII85 invalid character", nameObject("A85"), []byte("v~>"), nil, "", true},
+		{"hex then flate", arrayObject([]object{nameObject("ASCIIHexDecode"), nameObject("FlateDecode")}), []byte(hex.EncodeToString(compressed.Bytes()) + ">"), raw, "", false},
+		{"JPEG passthrough", nameObject("DCTDecode"), raw, raw, "jpg", false},
+		{"JPEG must be last", arrayObject([]object{nameObject("DCTDecode"), nameObject("ASCIIHexDecode")}), raw, nil, "", true},
+		{"malformed filter name", boolObject(true), raw, nil, "", true},
+		{"unknown filter", nameObject("Unknown"), raw, nil, "", true},
+		{"invalid zlib", nameObject("FlateDecode"), raw, nil, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, codec, err := applyFilters(&Document{}, Dict{"Filter": tc.filter}, tc.input)
@@ -70,11 +70,11 @@ func TestFlatePNGPredictor(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _, err := applyFilters(&Document{}, Dict{
-		"Filter": []any{Name("FlateDecode")},
-		"DecodeParms": []any{Dict{
-			"Predictor": float64(15),
-			"Columns":   float64(3),
-		}},
+		"Filter": arrayObject([]object{nameObject("FlateDecode")}),
+		"DecodeParms": arrayObject([]object{dictObject(Dict{
+			"Predictor": numberObject(float64(15)),
+			"Columns":   numberObject(float64(3)),
+		})}),
 	}, compressed.Bytes())
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("decoded rows = %v (%v), want %v", got, err, want)

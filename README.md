@@ -153,6 +153,12 @@ nk -v -o ./output ./docs
 nk --version
 ```
 
+PDF를 마크다운으로 변환할 때 그림도 저장하려면 `nk -i -o ./output sample.pdf`를 실행한다. 그림은 마크다운 옆에 PNG나 JPEG로 저장한다. 글 없이 그림만 있는 스캔 PDF는 `-i`나 OCR 설정이 없으면 빈 결과로 처리한다. 그림 파일 없이 전사문만 얻으려면 `-ocr-url`과 `-ocr-model`을 지정하고 `-i`를 뺀다.
+
+여러 문서를 같은 폴더에 변환할 때 출력 이름이 겹치면 `nk`가 쓰기 전에 중단한다. 서로 다른 출력 폴더를 지정해 나눠 실행하면 된다. `-log`와 `-manifest`는 입력 문서와 다른 경로로 지정한다. 변환이 일부만 성공하면 저장을 마친 문서만 새 색인에 기록하고, 모두 실패하면 기존 색인을 유지한다.
+
+`nk -r docs.zip`은 압축 파일 옆에 결과를 남긴다. 여러 입력을 함께 처리할 때는 압축 파일별로 `docs.zip.extracted/`처럼 폴더를 만든다. `-o`를 지정하면 그 아래에 저장한다.
+
 `-log <path>` 는 변환한 파일마다 JSONL 한 줄을 쓰고, 실행 끝에 요약 줄을 쓴다.
 
 - 파일 레코드: `kind`(`file`), `ts`(`YYYY-MM-DD HH:MM:SS.mmm`, 로컬 시각), `path`, `rel`, `format`(내용으로 감지한 형식), `status`(`ok`|`warn`|`fail`), `error`, `warnings`, `elapsed_ms`, `out`, `out_bytes`. `error`·`warnings` 는 값이 있을 때만 쓴다.

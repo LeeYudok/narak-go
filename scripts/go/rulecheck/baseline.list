@@ -12,19 +12,6 @@
 R3 internal/classify/rules.go core encoding/json  # 분류 규칙 파일(JSON) 로딩. 규칙 로딩을 I/O 층으로 분리할 때 제거
 
 # §2 문법 규칙(R5·R6·R9) 기존 위반 — #4 도입 시점 현황
-R5 internal/pdf/content.go interface{} x5  # PDF 객체 모델이 interface{} 기반. Kind 태그 구조체 전환 시 제거
-R5 internal/pdf/content.go type-switch  # 같은 사유(PDF 객체 분기)
-R5 internal/pdf/filter.go interface{} x5  # 같은 사유(PDF 객체 모델)
-R5 internal/pdf/filter.go type-switch  # 같은 사유(PDF 필터 이름 분기)
-R5 internal/pdf/obj.go interface{} x6  # 같은 사유(PDF 객체 모델)
-R5 internal/pdf/obj.go type-switch  # 같은 사유(PDF 객체 분기)
-R5 internal/pdf/parser.go interface{} x13  # 같은 사유(PDF 객체 모델)
-R5 internal/pdf/parser.go type-switch  # 같은 사유(PDF 객체 분기)
-R5 internal/xls/biff.go any x2  # BIFF 셀 값이 any. Kind 태그 셀 값 구조체 전환 시 제거
-R5 internal/xls/cell.go any  # 같은 사유(Cell.Value)
-R5 internal/xls/convert.go type-switch  # 같은 사유(셀 값 분기)
-R6 internal/xls/cfb/cfb.go panic  # MustParseCLSID: 상수 CLSID 파싱 실패 시 panic. 에러 반환 또는 바이트 상수로 교체 시 제거
 R9 internal/classify/classify.go return-all-nil  # "결과 없음"을 nil, nil 로 표현. (v, ok) 또는 명시 에러로 교체 시 제거
 R9 internal/pdf/image.go return-all-nil x2  # 같은 사유
-R9 internal/pdf/obj.go return-all-nil  # 같은 사유
 R9 internal/xls/sst.go return-all-nil  # 같은 사유

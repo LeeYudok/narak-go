@@ -46,6 +46,12 @@ func TestPAE_PDF_TextPassSkipsImageStreams_Spec(t *testing.T) {
 		t.Fatalf("Pages: %d, %v", len(pages), err)
 	}
 	doc.pageRuns(pages[0])
+	if _, cached := doc.objs[4]; cached {
+		t.Fatal("page content retained after text extraction")
+	}
+	if data, err := doc.streamBytes(refObject(Ref{Num: 4})); err != nil || string(data) != "q /Im0 Do Q q /Fm0 Do Q" {
+		t.Fatalf("reload page content: %q %v", data, err)
+	}
 	if _, ok := doc.objs[5]; ok {
 		t.Fatal("image XObject was decoded during the text pass")
 	}
@@ -79,7 +85,7 @@ func TestPAE_PDF_StreamCacheBudget_Spec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadObject: %v", err)
 	}
-	if s, ok := o.(*Stream); !ok || len(s.Data) != 2 {
+	if s, ok := o.asStream(); !ok || len(s.Data) != 2 {
 		t.Fatalf("loadObject(5) = %#v", o)
 	}
 	if _, ok := doc.objs[5]; ok {
@@ -91,5 +97,60 @@ func TestPAE_PDF_StreamCacheBudget_Spec(t *testing.T) {
 	}
 	if _, ok := doc.objs[5]; !ok || doc.cachedStreamBytes != 2 {
 		t.Fatalf("stream within budget: cached=%v bytes=%d", ok, doc.cachedStreamBytes)
+	}
+}
+
+func TestReleasePageContent(t *testing.T) {
+	data1 := []byte("hello world")
+	data2 := []byte("other data")
+	nonstreamData := "not a stream"
+
+	d := &Document{
+		objs: map[uint64]object{
+			1: streamObject(&Stream{Data: data1}),
+			2: streamObject(&Stream{Data: data2}),
+			3: stringObject(nonstreamData),
+		},
+		cachedStreamBytes: len(data1) + len(data2),
+		xref: map[uint64]int64{
+			1: 100,
+			2: 200,
+		},
+	}
+
+	// Release ref 1
+	ref1 := Ref{Num: 1}
+	d.releasePageContent(ref1)
+
+	if _, exists := d.objs[1]; exists {
+		t.Errorf("expected obj 1 to be deleted")
+	}
+	if d.cachedStreamBytes != len(data2) {
+		t.Errorf("expected cachedStreamBytes=%d, got %d", len(data2), d.cachedStreamBytes)
+	}
+
+	// Test idempotence - release again
+	d.releasePageContent(ref1)
+	if d.cachedStreamBytes != len(data2) {
+		t.Errorf("after idempotent release, expected cachedStreamBytes=%d, got %d", len(data2), d.cachedStreamBytes)
+	}
+
+	// Release ref with no xref entry
+	refNoXref := Ref{Num: 999}
+	d.releasePageContent(refNoXref)
+	if d.cachedStreamBytes != len(data2) {
+		t.Errorf("after releasing non-xref ref, expected cachedStreamBytes=%d, got %d", len(data2), d.cachedStreamBytes)
+	}
+
+	// Unrelated object (nonstream) should remain intact
+	if _, exists := d.objs[3]; !exists {
+		t.Errorf("expected nonstream obj 3 to remain")
+	}
+
+	// Object 2 should still exist and be unchanged
+	if stream2, ok := d.objs[2].asStream(); !ok {
+		t.Errorf("expected obj 2 to still be *Stream")
+	} else if string(stream2.Data) != "other data" {
+		t.Errorf("expected obj 2 data to be unchanged")
 	}
 }

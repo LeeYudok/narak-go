@@ -60,6 +60,30 @@ func (im pageImage) encoded() ([]byte, string, error) {
 	return buf.Bytes(), "png", nil
 }
 
+// hasPageImage checks resource metadata without decoding the image pixels.
+func (d *Document) hasPageImage(page Dict) bool {
+	res, ok := pageResourceRef(d, page, "XObject")
+	if !ok {
+		return false
+	}
+	xobj, err := resolveDict(d, res)
+	if err != nil {
+		return false
+	}
+	for _, ref := range xobj {
+		o, err := d.resolveRef(ref)
+		if err != nil {
+			continue
+		}
+		if s, ok := o.asStream(); ok {
+			if sub, _ := resolveName(d, s.Dict["Subtype"]); sub == "Image" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (d *Document) pageImages(page Dict, pageNo int) ([]pageImage, []string) {
 	res, ok := pageResourceRef(d, page, "XObject")
 	if !ok {
@@ -84,7 +108,7 @@ func (d *Document) pageImages(page Dict, pageNo int) ([]pageImage, []string) {
 			warnings = append(warnings, fmt.Sprintf("pdf: page %d image /%s: resolve ref: %v", pageNo, name, err))
 			continue
 		}
-		s, ok := o.(*Stream)
+		s, ok := o.asStream()
 		if !ok {
 			continue
 		}

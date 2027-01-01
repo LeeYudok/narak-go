@@ -15,10 +15,10 @@ type objStmRef struct {
 // Document 는 로드된 PDF 문서다.
 type Document struct {
 	data   []byte
-	root   interface{}
+	root   object
 	xref   map[uint64]int64
 	objStm map[uint64]objStmRef
-	objs   map[uint64]interface{}
+	objs   map[uint64]object
 	fonts  map[uint64]*fontInfo
 	// cachedStreamBytes 는 objs 에 캐시한 스트림의 풀린 바이트 합이다.
 	cachedStreamBytes int
@@ -36,7 +36,7 @@ func Open(data []byte) (*Document, error) {
 		data:   data,
 		xref:   map[uint64]int64{},
 		objStm: map[uint64]objStmRef{},
-		objs:   map[uint64]interface{}{},
+		objs:   map[uint64]object{},
 		fonts:  map[uint64]*fontInfo{},
 
 		pageNumbers: map[uint64]int{},
@@ -79,7 +79,7 @@ func (d *Document) loadXref(off int) error {
 			if err != nil {
 				return err
 			}
-			if d.root == nil {
+			if d.root.kind == objNull {
 				d.root = trailer["Root"]
 			}
 			off = intOf(trailer["Prev"])
@@ -89,14 +89,14 @@ func (d *Document) loadXref(off int) error {
 		if err != nil {
 			return err
 		}
-		str, ok := obj.(*Stream)
+		str, ok := obj.asStream()
 		if !ok {
 			return errors.New("pdf: xref 스트림 아님")
 		}
 		if err := d.parseXrefStream(str); err != nil {
 			return err
 		}
-		if d.root == nil {
+		if d.root.kind == objNull {
 			d.root = str.Dict["Root"]
 		}
 		off = intOf(str.Dict["Prev"])
@@ -118,7 +118,7 @@ func (d *Document) readXrefClassic(l *lexer) (Dict, error) {
 			if err != nil {
 				return nil, err
 			}
-			if tr, ok := v.(Dict); ok {
+			if tr, ok := v.asDict(); ok {
 				return tr, nil
 			}
 			return nil, errors.New("pdf: trailer 사전 아님")
@@ -138,7 +138,7 @@ func (d *Document) readXrefClassic(l *lexer) (Dict, error) {
 
 // parseXrefStream 은 cross-reference 스트림의 항목을 xref 맵에 채운다.
 func (d *Document) parseXrefStream(str *Stream) error {
-	wval, ok := str.Dict["W"].([]interface{})
+	wval, ok := str.Dict["W"].asArray()
 	if !ok || len(wval) != 3 {
 		return errors.New("pdf: xref 스트림 /W 잘못됨")
 	}
@@ -148,7 +148,7 @@ func (d *Document) parseXrefStream(str *Stream) error {
 		return errors.New("pdf: xref 스트림 항목 크기 0")
 	}
 	var ranges [][2]int64
-	if idx, ok := str.Dict["Index"].([]interface{}); ok && len(idx) >= 2 {
+	if idx, ok := str.Dict["Index"].asArray(); ok && len(idx) >= 2 {
 		for j := 0; j+1 < len(idx); j += 2 {
 			ranges = append(ranges, [2]int64{int64(intOf(idx[j])), int64(intOf(idx[j+1]))})
 		}
@@ -212,7 +212,7 @@ func parseIndirectHeader(l *lexer) error {
 // 스트림이 아니거나 읽지 못하면 false 다.
 func (d *Document) streamDict(r Ref) (Dict, bool) {
 	if o, ok := d.objs[r.Num]; ok {
-		s, ok := o.(*Stream)
+		s, ok := o.asStream()
 		if !ok {
 			return nil, false
 		}
@@ -230,7 +230,7 @@ func (d *Document) streamDict(r Ref) (Dict, bool) {
 	if err != nil {
 		return nil, false
 	}
-	dict, ok := val.(Dict)
+	dict, ok := val.asDict()
 	if !ok {
 		return nil, false
 	}
@@ -244,15 +244,15 @@ func (d *Document) streamDict(r Ref) (Dict, bool) {
 const maxCachedStreamBytes = 32 << 20
 
 // parseIndirect 는 간접 객체 헤더(num gen obj)와 값, 선택적 stream 을 읽는다.
-func (d *Document) parseIndirect(l *lexer) (interface{}, error) {
+func (d *Document) parseIndirect(l *lexer) (object, error) {
 	if err := parseIndirectHeader(l); err != nil {
-		return nil, err
+		return object{}, err
 	}
 	val, err := l.parseValue()
 	if err != nil {
-		return nil, err
+		return object{}, err
 	}
-	if dict, ok := val.(Dict); ok {
+	if dict, ok := val.asDict(); ok {
 		l.skipWS()
 		if tokenIs(l, "stream") {
 			l.readToken()
@@ -263,25 +263,24 @@ func (d *Document) parseIndirect(l *lexer) (interface{}, error) {
 }
 
 // readStream 은 dict 의 /Length 만큼 원시 데이터를 읽고 필터를 적용한다.
-func (d *Document) readStream(l *lexer, dict Dict) (interface{}, error) {
+func (d *Document) readStream(l *lexer, dict Dict) (object, error) {
 	for l.i < len(d.data) && (d.data[l.i] == '\r' || d.data[l.i] == '\n') {
 		l.i++
 	}
 	length := resolveInt(d, dict["Length"])
-	end := l.i + length
-	if end > len(d.data) {
-		return nil, errors.New("pdf: 스트림 길이가 파일을 벗어남")
+	if length < 0 || length > len(d.data)-l.i {
+		return object{}, errors.New("pdf: 스트림 길이가 파일을 벗어남")
 	}
-	raw := d.data[l.i:end]
+	raw := d.data[l.i : l.i+length]
 	dec, codec, err := applyFilters(d, dict, raw)
 	if err != nil {
-		return nil, err
+		return object{}, err
 	}
-	return &Stream{Dict: dict, Data: dec, Codec: codec}, nil
+	return streamObject(&Stream{Dict: dict, Data: dec, Codec: codec}), nil
 }
 
 // loadObject 는 객체 번호로 캐시된 값을 반환한다.
-func (d *Document) loadObject(num uint64) (interface{}, error) {
+func (d *Document) loadObject(num uint64) (object, error) {
 	if o, ok := d.objs[num]; ok {
 		return o, nil
 	}
@@ -289,19 +288,19 @@ func (d *Document) loadObject(num uint64) (interface{}, error) {
 	if !ok {
 		if ref, ok2 := d.objStm[num]; ok2 {
 			if err := d.loadObjStm(ref.stmNum); err != nil {
-				return nil, err
+				return object{}, err
 			}
 			if o, ok3 := d.objs[num]; ok3 {
 				return o, nil
 			}
 		}
-		return nil, fmt.Errorf("pdf: 객체 %d 가 xref 에 없음", num)
+		return object{}, fmt.Errorf("pdf: 객체 %d 가 xref 에 없음", num)
 	}
 	o, err := d.parseObjectAt(int(off))
 	if err != nil {
-		return nil, err
+		return object{}, err
 	}
-	if s, ok := o.(*Stream); ok {
+	if s, ok := o.asStream(); ok {
 		if d.cachedStreamBytes+len(s.Data) > maxCachedStreamBytes {
 			return o, nil
 		}
@@ -316,7 +315,7 @@ func (d *Document) loadObjStm(stmNum uint64) error {
 	if err != nil {
 		return err
 	}
-	stm, ok := raw.(*Stream)
+	stm, ok := raw.asStream()
 	if !ok {
 		return fmt.Errorf("pdf: 객체 스트림 %d 가 스트림이 아님", stmNum)
 	}
@@ -359,40 +358,37 @@ func (d *Document) loadObjStm(stmNum uint64) error {
 	return nil
 }
 
-func (d *Document) parseObjectAt(off int) (interface{}, error) {
+func (d *Document) parseObjectAt(off int) (object, error) {
 	return d.parseIndirect(&lexer{b: d.data, i: off})
 }
 
 // resolveRef 는 참조를 실제 객체로, 그 외 값은 그대로 반환한다.
-func (d *Document) resolveRef(v interface{}) (interface{}, error) {
-	if r, ok := v.(Ref); ok {
+func (d *Document) resolveRef(v object) (object, error) {
+	if r, ok := v.asRef(); ok {
 		return d.loadObject(r.Num)
 	}
 	return v, nil
 }
 
 // resolveInt 는 숫자 또는 참조인 값을 int 로 바꾼다.
-func resolveInt(d *Document, v interface{}) int {
-	switch t := v.(type) {
-	case float64:
-		return int(t)
-	case Ref:
-		if o, err := d.loadObject(t.Num); err == nil {
-			if f, ok := o.(float64); ok {
-				return int(f)
-			}
-		}
+func resolveInt(d *Document, v object) int {
+	o, err := d.resolveRef(v)
+	if err != nil {
+		return 0
+	}
+	if f, ok := o.asNumber(); ok {
+		return int(f)
 	}
 	return 0
 }
 
 // resolveName 는 값이 (참조를 거쳐) Name 인지 확인해 반환한다.
-func resolveName(d *Document, v interface{}) (string, bool) {
+func resolveName(d *Document, v object) (string, bool) {
 	o, err := d.resolveRef(v)
 	if err != nil {
 		return "", false
 	}
-	if n, ok := o.(Name); ok {
+	if n, ok := o.asName(); ok {
 		return string(n), true
 	}
 	return "", false

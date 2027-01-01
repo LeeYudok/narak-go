@@ -56,13 +56,13 @@ func (d *Document) contentRoles(owner Dict) []structRole {
 	if len(t.parents) == 0 {
 		return []structRole{}
 	}
-	elems, ok := d.array(d.numberTreeValue(t.parents, resolveInt(d, owner["StructParents"]), 0))
+	elems, ok := d.array(refObject(d.numberTreeValue(t.parents, resolveInt(d, owner["StructParents"]), 0)))
 	if !ok {
 		return []structRole{}
 	}
 	roles := make([]structRole, len(elems))
 	for i, elem := range elems {
-		if ref, ok := elem.(Ref); ok {
+		if ref, ok := elem.asRef(); ok {
 			roles[i] = d.structRole(ref)
 		}
 	}
@@ -79,7 +79,7 @@ func (d *Document) numberTreeValue(node Dict, key, depth int) Ref {
 		if resolveInt(d, nums[i]) != key {
 			continue
 		}
-		if ref, ok := nums[i+1].(Ref); ok {
+		if ref, ok := nums[i+1].asRef(); ok {
 			return ref
 		}
 	}
@@ -109,7 +109,7 @@ func (d *Document) structRole(ref Ref) structRole {
 	generic := false // 단계가 없는 H 태그. 단계는 바깥 Sect 의 수다.
 	cur := ref
 	for range maxStructDepth {
-		elem, err := resolveDict(d, cur)
+		elem, err := resolveDict(d, refObject(cur))
 		if err != nil {
 			break
 		}
@@ -130,7 +130,7 @@ func (d *Document) structRole(ref Ref) structRole {
 		case name == "TD" || name == "TH":
 			role.plain = true
 		}
-		parent, ok := elem["P"].(Ref)
+		parent, ok := elem["P"].asRef()
 		if !ok || parent == cur {
 			break
 		}

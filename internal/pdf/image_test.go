@@ -7,10 +7,10 @@ import (
 
 func TestDecodePDFImageRGB(t *testing.T) {
 	s := &Stream{Dict: Dict{
-		"Width":            float64(2),
-		"Height":           float64(2),
-		"BitsPerComponent": float64(8),
-		"ColorSpace":       Name("DeviceRGB"),
+		"Width":            numberObject(float64(2)),
+		"Height":           numberObject(float64(2)),
+		"BitsPerComponent": numberObject(float64(8)),
+		"ColorSpace":       nameObject("DeviceRGB"),
 	}, Data: []byte{
 		255, 0, 0,
 		0, 255, 0,
@@ -35,10 +35,10 @@ func TestDecodePDFImageRGB(t *testing.T) {
 
 func TestDecodePDFImageGray(t *testing.T) {
 	s := &Stream{Dict: Dict{
-		"Width":            float64(2),
-		"Height":           float64(1),
-		"BitsPerComponent": float64(8),
-		"ColorSpace":       Name("DeviceGray"),
+		"Width":            numberObject(float64(2)),
+		"Height":           numberObject(float64(1)),
+		"BitsPerComponent": numberObject(float64(8)),
+		"ColorSpace":       nameObject("DeviceGray"),
 	}, Data: []byte{0, 255}}
 	img, err := decodePDFImage(&Document{}, s)
 	if err != nil {
@@ -56,10 +56,10 @@ func TestDecodePDFImageGray(t *testing.T) {
 
 func TestDecodePDFImageShortData(t *testing.T) {
 	s := &Stream{Dict: Dict{
-		"Width":            float64(2),
-		"Height":           float64(2),
-		"BitsPerComponent": float64(8),
-		"ColorSpace":       Name("DeviceRGB"),
+		"Width":            numberObject(float64(2)),
+		"Height":           numberObject(float64(2)),
+		"BitsPerComponent": numberObject(float64(8)),
+		"ColorSpace":       nameObject("DeviceRGB"),
 	}, Data: []byte{1, 2, 3}}
 	if _, err := decodePDFImage(&Document{}, s); err == nil {
 		t.Fatal("expected error for short image data")
@@ -68,10 +68,10 @@ func TestDecodePDFImageShortData(t *testing.T) {
 
 func TestDecodePDFImageUnsupportedCS(t *testing.T) {
 	s := &Stream{Dict: Dict{
-		"Width":            float64(1),
-		"Height":           float64(1),
-		"BitsPerComponent": float64(8),
-		"ColorSpace":       Name("Indexed"),
+		"Width":            numberObject(float64(1)),
+		"Height":           numberObject(float64(1)),
+		"BitsPerComponent": numberObject(float64(8)),
+		"ColorSpace":       nameObject("Indexed"),
 	}, Data: []byte{1, 2, 3}}
 	if _, err := decodePDFImage(&Document{}, s); err == nil {
 		t.Fatal("expected error for unsupported color space")
@@ -80,8 +80,8 @@ func TestDecodePDFImageUnsupportedCS(t *testing.T) {
 
 func TestDecodePDFImageCMYK(t *testing.T) {
 	s := &Stream{Dict: Dict{
-		"Width": float64(2), "Height": float64(1), "BitsPerComponent": float64(8),
-		"ColorSpace": Name("DeviceCMYK"),
+		"Width": numberObject(float64(2)), "Height": numberObject(float64(1)), "BitsPerComponent": numberObject(float64(8)),
+		"ColorSpace": nameObject("DeviceCMYK"),
 	}, Data: []byte{255, 0, 0, 0, 0, 0, 0, 255}}
 	im, err := decodePDFImage(&Document{}, s)
 	if err != nil {
@@ -101,10 +101,10 @@ func TestDecodePDFImageCMYK(t *testing.T) {
 func TestPAE_PDF_Decode1BitMonoImage_Spec(t *testing.T) {
 	// 4x2 monochrome bitmap: row0 = 1010_0000 (0xA0), row1 = 0101_0000 (0x50)
 	s := &Stream{Dict: Dict{
-		"Width":            float64(4),
-		"Height":           float64(2),
-		"BitsPerComponent": float64(1),
-		"ColorSpace":       Name("DeviceGray"),
+		"Width":            numberObject(float64(4)),
+		"Height":           numberObject(float64(2)),
+		"BitsPerComponent": numberObject(float64(1)),
+		"ColorSpace":       nameObject("DeviceGray"),
 	}, Data: []byte{0xA0, 0x50}}
 	img, err := decodePDFImage(&Document{}, s)
 	if err != nil {

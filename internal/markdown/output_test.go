@@ -15,7 +15,7 @@ func TestPAE_Markdown_PreservesExistingOutput_Spec(t *testing.T) {
 	writeOutputFixture(t, destination, "old document")
 
 	writeFailure := errors.New("simulated write failure")
-	_, err := ConvertFileWithOutput(source, dir, nil, func(staged string) (string, error) {
+	_, err := ConvertFileWithOutput(source, dir, true, nil, func(staged string) (string, error) {
 		writeOutputFixture(t, staged, "partial output")
 		return "", writeFailure
 	})

@@ -300,10 +300,10 @@ func TestWorkbookFullBIFF8Regression(t *testing.T) {
 		t.Errorf("row 0 meta = (%d, %d..%d), want (0, 0..3)", rows[0].Index, rows[0].FirstCol, rows[0].LastCol)
 	}
 	wantR0 := []Cell{
-		{Column: "A", Index: 0, Type: TypeString, Value: "품목"},
-		{Column: "B", Index: 1, Type: TypeString, Value: "LabelASCII"},
-		{Column: "C", Index: 2, Type: TypeString, Value: "서식셀"},
-		{Column: "D", Index: 3, Type: TypeString, Value: "Q1-보고서"},
+		{Column: "A", Index: 0, Type: TypeString, Value: CellValue{Text: "품목"}},
+		{Column: "B", Index: 1, Type: TypeString, Value: CellValue{Text: "LabelASCII"}},
+		{Column: "C", Index: 2, Type: TypeString, Value: CellValue{Text: "서식셀"}},
+		{Column: "D", Index: 3, Type: TypeString, Value: CellValue{Text: "Q1-보고서"}},
 	}
 	assertCellsEqual(t, "row 0", rows[0].Cells, wantR0)
 
@@ -312,34 +312,34 @@ func TestWorkbookFullBIFF8Regression(t *testing.T) {
 		t.Errorf("row 1 meta = (%d, %d..%d), want (1, 0..6)", rows[1].Index, rows[1].FirstCol, rows[1].LastCol)
 	}
 	wantR1 := []Cell{
-		{Column: "A", Index: 0, Type: TypeNumeric, Value: float64(1500)},
-		{Column: "B", Index: 1, Type: TypeDate, Value: time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
-		{Column: "C", Index: 2, Type: TypeNumeric, Value: float64(12.5)},
-		{Column: "D", Index: 3, Type: TypeDate, Value: time.Date(2026, 3, 19, 0, 0, 0, 0, time.UTC)},
-		{Column: "E", Index: 4, Type: TypeNumeric, Value: float64(3.1415)},
-		{Column: "F", Index: 5, Type: TypeDate, Value: time.Date(2026, 3, 18, 12, 0, 0, 0, time.UTC)},
-		{Column: "G", Index: 6, Type: TypeBlank, Value: nil},
+		{Column: "A", Index: 0, Type: TypeNumeric, Value: CellValue{Number: float64(1500)}},
+		{Column: "B", Index: 1, Type: TypeDate, Value: CellValue{Date: time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)}},
+		{Column: "C", Index: 2, Type: TypeNumeric, Value: CellValue{Number: float64(12.5)}},
+		{Column: "D", Index: 3, Type: TypeDate, Value: CellValue{Date: time.Date(2026, 3, 19, 0, 0, 0, 0, time.UTC)}},
+		{Column: "E", Index: 4, Type: TypeNumeric, Value: CellValue{Number: float64(3.1415)}},
+		{Column: "F", Index: 5, Type: TypeDate, Value: CellValue{Date: time.Date(2026, 3, 18, 12, 0, 0, 0, time.UTC)}},
+		{Column: "G", Index: 6, Type: TypeBlank, Value: CellValue{}},
 	}
 	assertCellsEqual(t, "row 1", rows[1].Cells, wantR1)
 
 	// Verify Row 2
 	wantR2 := []Cell{
-		{Column: "A", Index: 0, Type: TypeBlank, Value: nil},
-		{Column: "B", Index: 1, Type: TypeBlank, Value: nil},
-		{Column: "C", Index: 2, Type: TypeBoolean, Value: true},
-		{Column: "D", Index: 3, Type: TypeBoolean, Value: false},
-		{Column: "E", Index: 4, Type: TypeError, Value: "#DIV/0!"},
+		{Column: "A", Index: 0, Type: TypeBlank, Value: CellValue{}},
+		{Column: "B", Index: 1, Type: TypeBlank, Value: CellValue{}},
+		{Column: "C", Index: 2, Type: TypeBoolean, Value: CellValue{Boolean: true}},
+		{Column: "D", Index: 3, Type: TypeBoolean, Value: CellValue{Boolean: false}},
+		{Column: "E", Index: 4, Type: TypeError, Value: CellValue{Text: "#DIV/0!"}},
 	}
 	assertCellsEqual(t, "row 2", rows[2].Cells, wantR2)
 
 	// Verify Row 3
 	wantR3 := []Cell{
-		{Column: "A", Index: 0, Type: TypeNumeric, Value: float64(42.5)},
-		{Column: "B", Index: 1, Type: TypeDate, Value: time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)},
-		{Column: "C", Index: 2, Type: TypeBoolean, Value: true},
-		{Column: "D", Index: 3, Type: TypeError, Value: "#N/A"},
-		{Column: "E", Index: 4, Type: TypeBlank, Value: nil},
-		{Column: "F", Index: 5, Type: TypeString, Value: "합계완료"},
+		{Column: "A", Index: 0, Type: TypeNumeric, Value: CellValue{Number: float64(42.5)}},
+		{Column: "B", Index: 1, Type: TypeDate, Value: CellValue{Date: time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)}},
+		{Column: "C", Index: 2, Type: TypeBoolean, Value: CellValue{Boolean: true}},
+		{Column: "D", Index: 3, Type: TypeError, Value: CellValue{Text: "#N/A"}},
+		{Column: "E", Index: 4, Type: TypeBlank, Value: CellValue{}},
+		{Column: "F", Index: 5, Type: TypeString, Value: CellValue{Text: "합계완료"}},
 	}
 	assertCellsEqual(t, "row 3", rows[3].Cells, wantR3)
 
@@ -367,7 +367,7 @@ func TestWorkbookFullBIFF8Regression(t *testing.T) {
 		t.Fatalf("Summary rows = %d, want 1", len(s3Rows))
 	}
 	assertCellsEqual(t, "Summary row 0", s3Rows[0].Cells, []Cell{
-		{Column: "JA", Index: 260, Type: TypeString, Value: "매출"},
+		{Column: "JA", Index: 260, Type: TypeString, Value: CellValue{Text: "매출"}},
 	})
 
 	// 2. OpenFile & Open (model.Workbook conversion)
@@ -648,9 +648,9 @@ func assertCellsEqual(t *testing.T, label string, got, want []Cell) {
 				label, i, g.Column, g.Index, g.Type, w.Column, w.Index, w.Type)
 			continue
 		}
-		if wt, ok := w.Value.(time.Time); ok {
-			gt, ok := g.Value.(time.Time)
-			if !ok || !gt.Equal(wt) {
+		if wt := w.Value.Date; w.Type == TypeDate {
+			gt := g.Value.Date
+			if !gt.Equal(wt) {
 				t.Errorf("%s[%d] time = %v, want %v", label, i, g.Value, wt)
 			}
 			continue

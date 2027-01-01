@@ -79,11 +79,11 @@ func TestPAE_PDF_SingleDecodeParmsPredictor12(t *testing.T) {
 	_ = zw.Close()
 
 	dict := Dict{
-		"Filter": Name("FlateDecode"),
-		"DecodeParms": Dict{
-			"Predictor": float64(12),
-			"Columns":   float64(4),
-		},
+		"Filter": nameObject("FlateDecode"),
+		"DecodeParms": dictObject(Dict{
+			"Predictor": numberObject(float64(12)),
+			"Columns":   numberObject(float64(4)),
+		}),
 	}
 	got, _, err := applyFilters(&Document{}, dict, zbuf.Bytes())
 	if err != nil {
@@ -107,7 +107,7 @@ func TestPAE_PDF_FontAndCMapCache(t *testing.T) {
 
 func TestDCTFilterPreservesJPEG(t *testing.T) {
 	raw := []byte{0xff, 0xd8, 0xff, 0xd9}
-	got, codec, err := applyFilters(&Document{}, Dict{"Filter": []interface{}{Name("DCTDecode")}}, raw)
+	got, codec, err := applyFilters(&Document{}, Dict{"Filter": arrayObject([]object{nameObject("DCTDecode")})}, raw)
 	if err != nil || codec != "jpg" || !bytes.Equal(got, raw) {
 		t.Fatalf("data=%x codec=%q err=%v", got, codec, err)
 	}

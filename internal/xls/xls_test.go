@@ -183,13 +183,13 @@ func TestCellText(t *testing.T) {
 		cell Cell
 		want string
 	}{
-		{Cell{Value: "abc"}, "abc"},
-		{Cell{Value: true}, "TRUE"},
-		{Cell{Value: false}, "FALSE"},
-		{Cell{Value: 1234.5}, "1234.5"},
-		{Cell{Value: now}, "2026-03-18"},
-		{Cell{Value: nil}, ""},
-		{Cell{Value: 42}, "42"},
+		{addCellString(0, "abc"), "abc"},
+		{addCellBoolean(0, true), "TRUE"},
+		{addCellBoolean(0, false), "FALSE"},
+		{addCellNumeric(0, 1234.5), "1234.5"},
+		{addCellDate(0, now), "2026-03-18"},
+		{addCellBlank(0), ""},
+		{addCellNumeric(0, 42), "42"},
 	}
 	for _, c := range cases {
 		if got := cellText(c.cell); got != c.want {

@@ -19,12 +19,19 @@ func ConvertFile(path, outDir string) error {
 type Report struct {
 	// Warnings 는 건너뛴 항목마다 한 줄(영문)이다. 예: "pdf: page 3 image /Im5: resolve ref: ...".
 	Warnings []string
+	// ImagesOmitted reports an image-only PDF converted without image output.
+	ImagesOmitted bool
 }
 
 // ConvertFileReport 는 ConvertFile 과 같은 변환을 하고, 버린 이미지 같은
 // 건너뛴 처리를 Report.Warnings 로 돌려준다. 오류가 나도 그때까지 모은
 // 경고를 함께 돌려준다.
 func ConvertFileReport(path, outDir string) (Report, error) {
+	return ConvertFileWithImages(path, outDir, true)
+}
+
+// ConvertFileWithImages writes page images and links only when images is true.
+func ConvertFileWithImages(path, outDir string, images bool) (Report, error) {
 	var rep Report
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -40,7 +47,7 @@ func ConvertFileReport(path, outDir string) (Report, error) {
 		return rep, fmt.Errorf("create output %s: %w", out, err)
 	}
 	defer f.Close()
-	err = writeMarkdown(f, doc, out, path, &rep)
+	err = writeMarkdown(f, doc, out, path, images, &rep)
 	return rep, err
 }
 
@@ -63,12 +70,13 @@ func (d *Document) pageTexts(pages []Dict) []pageText {
 
 // writeMarkdown 은 doc 의 페이지를 순서대로 f 에 쓴다. 페이지 내 이미지는
 // out 옆에 PNG/JPG 로 저장하고, 건너뛴 이미지는 rep 에 경고로 남긴다.
-func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) error {
+func writeMarkdown(f *os.File, doc *Document, out, path string, images bool, rep *Report) error {
 	pages, err := doc.Pages()
 	if err != nil {
 		return fmt.Errorf("pdf: 페이지 파싱 실패: %w", err)
 	}
-	if toc := formatOutlinesMarkdown(doc.Outlines()); toc != "" {
+	toc := formatOutlinesMarkdown(doc.Outlines())
+	if toc != "" {
 		if _, err := f.WriteString(toc); err != nil {
 			return err
 		}
@@ -78,9 +86,12 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 	imgCounter := 0
 	pageMDs := make([]string, len(pages))
 	texts := doc.pageTexts(pages)
+	hasRuns := make([]bool, len(pages))
 	style := documentStyle(texts)
 	for i, text := range texts {
 		pageMDs[i] = text.markdown(style)
+		hasRuns[i] = len(text.runs) > 0
+		texts[i] = pageText{} // 뒤쪽 쪽을 처리하는 동안 앞쪽의 글과 괘선을 놓는다.
 		for _, why := range text.skipped {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("pdf: page %d: content stream skipped: %s", i+1, why))
 		}
@@ -91,6 +102,25 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 	pageMDs, removed := stripRunningHeadersFooters(pageMDs)
 	rep.Warnings = append(rep.Warnings, removed...)
 
+	// Page comments alone must not make a scan look like extracted text.
+	if !images && toc == "" {
+		hasText := false
+		for _, md := range pageMDs {
+			if strings.TrimSpace(md) != "" {
+				hasText = true
+				break
+			}
+		}
+		if !hasText {
+			for _, page := range pages {
+				if doc.hasPageImage(page) {
+					rep.ImagesOmitted = true
+					break
+				}
+			}
+			return nil
+		}
+	}
 	for i, page := range pages {
 		if i > 0 {
 			if _, err := fmt.Fprintln(f, ""); err != nil {
@@ -100,10 +130,13 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 		if _, err := fmt.Fprintf(f, "<!-- Page %d -->\n\n", i+1); err != nil {
 			return err
 		}
-		if len(texts[i].runs) == 0 {
-			// image-only page: extract the embedded image(s) as PNG
-			saved, warnings := writePageImages(doc, page, i+1, dir, stem, &imgCounter)
+		var saved []savedImage
+		if images {
+			var warnings []string
+			saved, warnings = writePageImages(doc, page, i+1, dir, stem, &imgCounter)
 			rep.Warnings = append(rep.Warnings, warnings...)
+		}
+		if !hasRuns[i] {
 			for _, img := range saved {
 				if _, err := fmt.Fprintf(f, "![이미지 %d](%s)\n\n", img.N, img.Name); err != nil {
 					return err
@@ -124,8 +157,6 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, rep *Report) err
 				return err
 			}
 		}
-		saved, warnings := writePageImages(doc, page, i+1, dir, stem, &imgCounter)
-		rep.Warnings = append(rep.Warnings, warnings...)
 		for _, img := range saved {
 			if _, err := fmt.Fprintf(f, "\n![이미지 %d](%s)\n", img.N, img.Name); err != nil {
 				return err

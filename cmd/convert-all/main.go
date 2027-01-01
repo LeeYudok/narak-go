@@ -183,7 +183,7 @@ func processFile(full, rel, outDir string, depth int, addFrontmatter, extractIma
 	}
 	mdName := outName(full, ".md")
 	errName := outName(full, ".er")
-	if _, err := markdown.ConvertFileWithOutput(full, outDir, func(mdPath string) error {
+	if _, err := markdown.ConvertFileWithOutput(full, outDir, extractImages, func(mdPath string) error {
 		if !extractImages {
 			return nil
 		}
