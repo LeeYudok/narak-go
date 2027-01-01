@@ -286,6 +286,7 @@ func (w *pageWriter) lines(lines []textLine) {
 			w.sb.WriteString(joinCells(splitLine(textLine{size: lines[i].size, chunks: words})) + "\n")
 		}
 		for _, table := range tables {
+			endTable(&w.sb)
 			w.sb.WriteString(table)
 		}
 		i++

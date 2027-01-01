@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // textLine 은 같은 기준선 위에 있는 텍스트 런 묶음이다.
@@ -449,13 +450,53 @@ func wordGap(prev TextRun, size float64) float64 {
 	return math.Max(2, size*0.25)
 }
 
+// spacedGap 은 공백 글자가 있는 자리를 띄어쓰기로 볼 최소 여백(글자 크기 기준)이다.
+// 자간을 좁힌 글은 띄어 쓴 자리도 wordGap 보다 좁다.
+const spacedGap = 0.05
+
+// startsWord 는 같은 줄에서 prev 다음에 오는 런이 새 낱말인지 본다.
+func (r TextRun) startsWord(prev TextRun) bool {
+	gap, size := r.X-textRunEnd(prev), math.Max(prev.Size, r.Size)
+	return gap > wordGap(prev, size) || r.spaced && prev.End > prev.X && gap > spacedGap*size
+}
+
 // splitLine 은 글자 폭을 뺀 여백으로 단어와 열 시작 후보를 구분한다.
 func splitLine(ln textLine) []cell {
 	cells := make([]cell, 0, len(ln.chunks))
 	for _, w := range lineWords(ln) {
 		cells = append(cells, cell{x: w.X, end: textRunEnd(w), text: strings.TrimSpace(w.Text)})
 	}
+	if isSpreadTitle(cells, ln.size) {
+		cells = []cell{{x: cells[0].x, end: cells[len(cells)-1].end, text: joinCells(cells)}}
+	}
 	return cells
+}
+
+const (
+	minTitleSize     = 14.0 // 이보다 작으면 칸의 제목과 구분할 수 없다.
+	minSpreadLetters = 4
+	maxSpreadGap     = 0.8 // 글자 크기 기준. 이보다 넓으면 한 글자짜리 열이다.
+)
+
+// isSpreadTitle 은 줄 전체가 큰 글자를 한 글자씩 같은 간격으로 벌려 쓴 제목인지 본다. 열이 아니라
+// 한 낱말이므로 나누지 않는다.
+func isSpreadTitle(cells []cell, size float64) bool {
+	if size < minTitleSize || len(cells) < minSpreadLetters {
+		return false
+	}
+	first := cells[1].x - cells[0].end
+	for i, c := range cells {
+		r, n := utf8.DecodeRuneInString(c.text)
+		if n != len(c.text) || !isWide(r) {
+			return false
+		}
+		if i > 0 {
+			if gap := c.x - cells[i-1].end; gap > maxSpreadGap*size || math.Abs(gap-first) > 0.1*size {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // lineWords 는 줄의 런을 붙은 것끼리 이어 낱말로 만든다.
@@ -465,7 +506,7 @@ func lineWords(ln textLine) []TextRun {
 		if i > 0 {
 			prev := ln.chunks[i-1]
 			last := &words[len(words)-1]
-			if r.table == "" && prev.table == "" && r.X-textRunEnd(prev) <= wordGap(prev, math.Max(prev.Size, r.Size)) {
+			if r.table == "" && prev.table == "" && !r.startsWord(prev) {
 				last.Text += r.Text
 				last.End = math.Max(textRunEnd(prev), textRunEnd(r))
 				last.Size = math.Max(last.Size, r.Size)
