@@ -349,7 +349,7 @@ func (g *grid) table(words []TextRun, loose bool) ([][]string, bool) {
 	if loose {
 		out = mergeSplitColumns(out)
 	}
-	if !loose && isHeadRow(out) && g.fullWidth(g.ys[0]) && g.fullWidth(g.ys[rows]) && !hasColumns(inside) && !g.cutsWord(words) {
+	if !loose && isHeadRow(out) && g.fullWidth(g.ys[0]) && g.fullWidth(g.ys[rows]) && !hasColumns(inside) && (rows >= minFormRows || !g.cutsWord(words)) {
 		return out, !g.partial
 	}
 	if filled < 3 || filled*10 < len(cells)*3 || len(out) < 2 {

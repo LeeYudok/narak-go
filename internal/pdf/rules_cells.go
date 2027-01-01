@@ -312,6 +312,10 @@ func (g *grid) openEnds() []ruleLine {
 	return out
 }
 
+// minFormRows 는 빈 행까지 그린 서식으로 볼 최소 행 수다. 글자에 친 테두리는 한 행이므로
+// 이보다 행이 많으면 글자가 세로선에 붙어 있어도 표다.
+const minFormRows = 3
+
 // isHeadRow 는 글이 있는 행이 하나뿐이고 그 행의 칸이 모두 찼는지 본다. 제목 줄만 적힌
 // 빈 서식이다.
 func isHeadRow(rows [][]string) bool {
@@ -361,7 +365,7 @@ func hasColumns(cells [][]TextRun) bool {
 	for _, words := range cells {
 		spread := 0
 		for _, ln := range buildLines(words) {
-			if len(splitCells(ln)) >= 2 {
+			if cells := splitCells(ln); len(cells) >= 2 && !isSpacedWord(cells) {
 				spread++
 			}
 		}
@@ -370,6 +374,20 @@ func hasColumns(cells [][]TextRun) bool {
 		}
 	}
 	return false
+}
+
+// isSpacedWord 는 칸 폭에 맞춰 벌려 쓴 한글 낱말("신   고")인지 본다. 조각이 모두 한 글자다.
+func isSpacedWord(cells lineCells) bool {
+	for _, c := range cells {
+		if len(c.words) != 1 {
+			return false
+		}
+		r, size := utf8.DecodeRuneInString(c.words[0].text)
+		if size != len(c.words[0].text) || !unicode.Is(unicode.Hangul, r) {
+			return false
+		}
+	}
+	return true
 }
 
 const circledDigits = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
