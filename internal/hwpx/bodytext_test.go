@@ -120,3 +120,14 @@ func TestParseBlocks_NestingLimit(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestPAE_HWPX_OnlyRunningText_Spec(t *testing.T) {
+	const h = `<hp:p><hp:run><hp:ctrl><hp:header><hp:subList><hp:p><hp:run><hp:t>head</hp:t></hp:run></hp:p></hp:subList></hp:header></hp:ctrl></hp:run></hp:p>`
+	const f = `<hp:p><hp:run><hp:ctrl><hp:footer><hp:subList><hp:p><hp:run><hp:t>foot</hp:t></hp:run></hp:p></hp:subList></hp:footer></hp:ctrl></hp:run></hp:p>`
+	const p = `<hp:p><hp:run><hp:t>body</hp:t></hp:run></hp:p>`
+	wantBody(t, bodyText(t, bodyHeader, h), "head")
+	wantBody(t, bodyText(t, bodyHeader, f), "foot")
+	wantBody(t, bodyText(t, bodyHeader, strings.ReplaceAll(h, "header", "hiddenComment")))
+	wantBody(t, bodyText(t, bodyHeader, h+f), "head", "foot")
+	wantBody(t, bodyText(t, bodyHeader, h+f+p), "body")
+}
