@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"narak/internal/docir"
 	"narak/internal/xlsx/model"
 )
 
@@ -45,9 +46,9 @@ func Open(path string) (model.Workbook, error) {
 						if rIdx >= lk.r0 && rIdx <= lk.r1 && col >= lk.c0 && col <= lk.c1 {
 							txt := strings.TrimSpace(sh.Rows[i][ci].Text)
 							if txt == "" {
-								sh.Rows[i][ci].Text = "[" + lk.url + "](" + lk.url + ")"
-							} else if !strings.Contains(txt, "]("+lk.url+")") {
-								sh.Rows[i][ci].Text = "[" + txt + "](" + lk.url + ")"
+								sh.Rows[i][ci].Text = "[" + lk.url + "](" + docir.URLTarget(lk.url) + ")"
+							} else if !strings.Contains(txt, "]("+docir.URLTarget(lk.url)+")") {
+								sh.Rows[i][ci].Text = "[" + txt + "](" + docir.URLTarget(lk.url) + ")"
 							}
 							break
 						}

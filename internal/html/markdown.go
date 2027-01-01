@@ -319,7 +319,7 @@ func (b *mdBuilder) void(tok token) {
 		if src == "" || strings.HasPrefix(strings.ToLower(src), "data:") || strings.HasPrefix(strings.ToLower(src), "javascript:") {
 			src = "image"
 		}
-		mdImg := "![" + alt + "](" + src + ")"
+		mdImg := "![" + alt + "](" + docir.URLTarget(src) + ")"
 		if b.openCell() != nil || b.activeInline() != nil {
 			b.writeRaw(mdImg)
 			return
@@ -553,7 +553,7 @@ func formatInline(kind mdInlineKind, raw, href string) string {
 		return lead + "~~" + core + "~~" + trail
 	case mdInlineLink:
 		if isSafeHref(href) {
-			return lead + "[" + core + "](" + href + ")" + trail
+			return lead + "[" + core + "](" + docir.URLTarget(href) + ")" + trail
 		}
 		return lead + core + trail
 	default:

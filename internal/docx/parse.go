@@ -337,7 +337,7 @@ func parseHyperlink(dec *xml.Decoder, start *xml.StartElement, ctx *parseCtx) (s
 			if t.Name.Local == "hyperlink" {
 				label := out.String()
 				if url != "" && strings.TrimSpace(label) != "" {
-					return "[" + label + "](" + url + ")", extras
+					return "[" + label + "](" + docir.URLTarget(url) + ")", extras
 				}
 				return label, extras
 			}

@@ -9,6 +9,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 const maxRepeat = 256
@@ -262,7 +264,7 @@ func textOf(e *element) string {
 			}
 			label := strings.TrimSpace(lb.String())
 			if isSafeODPHref(href) && label != "" {
-				b.WriteString("[" + label + "](" + href + ")")
+				b.WriteString("[" + label + "](" + docir.URLTarget(href) + ")")
 			} else {
 				b.WriteString(label)
 			}

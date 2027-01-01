@@ -3,6 +3,8 @@ package pptx
 import (
 	"io"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 // WriteMarkdown 는 파싱된 문서(슬라이드 목록)를 마크다운으로 렌더링해
@@ -60,7 +62,7 @@ func writeShape(w io.Writer, s Shape) error {
 		if target == "" {
 			target = "image"
 		}
-		_, err := io.WriteString(w, "!["+alt+"]("+target+")\n")
+		_, err := io.WriteString(w, "!["+alt+"]("+docir.FileTarget(target)+")\n")
 		return err
 	default: // ShapeText
 		text := strings.TrimSpace(s.Text)

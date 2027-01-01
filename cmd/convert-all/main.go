@@ -16,6 +16,7 @@ import (
 	"narak/cmd/internal/frontmatter"
 	"narak/cmd/internal/imgocr"
 	"narak/internal/detect"
+	"narak/internal/docir"
 	"narak/internal/markdown"
 )
 
@@ -284,7 +285,7 @@ func appendImagesAndOCR(mdPath, srcPath, outDir string, ocrCfg imgocr.OCRConfig)
 	b.WriteString("\n\n## 첨부 이미지\n\n")
 	for _, name := range imgs {
 		relImg := filepath.ToSlash(filepath.Join("assets", stem, name))
-		fmt.Fprintf(&b, "![%s](%s)\n\n", name, relImg)
+		fmt.Fprintf(&b, "![%s](%s)\n\n", name, docir.FileTarget(relImg))
 		if ocrCfg.URL != "" && ocrCfg.Model != "" {
 			if txt, oerr := imgocr.OCRImage(ocrCfg, filepath.Join(assetsDir, name)); oerr == nil && txt != "" {
 				for _, line := range strings.Split(txt, "\n") {

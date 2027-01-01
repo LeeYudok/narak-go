@@ -150,7 +150,7 @@ func textOfWithNotes(e *element, notes *[]odfNote, comments *[]odfComment) strin
 			}
 			label := collapseSpaces(strings.TrimSpace(lb.String()))
 			if isSafeODFHref(href) && label != "" {
-				b.WriteString("[" + label + "](" + href + ")")
+				b.WriteString("[" + label + "](" + docir.URLTarget(href) + ")")
 			} else {
 				b.WriteString(label)
 			}
