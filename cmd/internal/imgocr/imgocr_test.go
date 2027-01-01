@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -250,5 +251,74 @@ func TestOCRPages_OrderAndConcurrency(t *testing.T) {
 		if txt != "페이지 내용" {
 			t.Fatalf("page %d = %q, want 페이지 내용", i+1, txt)
 		}
+	}
+}
+
+func TestPAE_OCRPageKeepsDiagramText_Spec(t *testing.T) {
+	var prompt string
+	srv := testhttp.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		prompt = req.Prompt
+		_ = json.NewEncoder(w).Encode(map[string]string{"response": "전사"})
+	}))
+	defer srv.Close()
+
+	got, err := OCRPage(OCRConfig{URL: srv.URL + "/api/generate", Model: "vlm"}, makeTestPNG(t, 20, 40), "png")
+	if err != nil || got != "전사" {
+		t.Fatalf("OCRPage = (%q, %v)", got, err)
+	}
+	for _, want := range []string{"그림 안의 글자도", "인쇄된 그대로", "워터마크는 제외"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("page prompt lacks %q: %s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "한 줄로 설명") {
+		t.Errorf("page prompt asks for a summary of pictures: %s", prompt)
+	}
+}
+
+func TestPAE_OCRRetriesRunawayOutputOnce_Spec(t *testing.T) {
+	tests := []struct {
+		name    string
+		reasons []string
+		want    string
+		wantErr bool
+		calls   int
+	}{
+		{"normal", []string{"stop"}, "1", false, 1},
+		{"second try ends", []string{"length", "stop"}, "2", false, 2},
+		{"never ends", []string{"length", "length"}, "", true, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			srv := testhttp.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Options struct {
+						NumPredict int `json:"num_predict"`
+					} `json:"options"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Options.NumPredict <= 0 {
+					t.Errorf("request has no output limit (err %v)", err)
+				}
+				reason := tt.reasons[min(calls, len(tt.reasons)-1)]
+				calls++
+				_ = json.NewEncoder(w).Encode(map[string]string{"response": strconv.Itoa(calls), "done_reason": reason})
+			}))
+			defer srv.Close()
+			cache := t.TempDir()
+			got, err := OCRPage(OCRConfig{URL: srv.URL + "/api/generate", Model: "vlm", CacheDir: cache}, makeTestPNG(t, 20, 40), "png")
+			if got != tt.want || (err != nil) != tt.wantErr || calls != tt.calls {
+				t.Fatalf("OCRPage = (%q, %v) after %d calls, want %q after %d", got, err, calls, tt.want, tt.calls)
+			}
+			if files, _ := os.ReadDir(cache); tt.wantErr && len(files) != 0 {
+				t.Errorf("a cut answer was cached")
+			}
+		})
 	}
 }

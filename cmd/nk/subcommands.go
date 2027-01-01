@@ -138,7 +138,7 @@ func runConvert(args []string) error {
 	fset.StringVar(&ocrModel, "ocr-model", "", "Vision OCR model name")
 	fset.StringVar(&ocrKeyEnv, "ocr-key-env", "OPENCODE_LLMGW_KEY", "env var for OCR API key")
 	fset.StringVar(&ocrCache, "ocr-cache", "", "directory for SHA-256 OCR result cache")
-	fset.IntVar(&ocrMaxDim, "ocr-max-dim", 2048, "max image dimension in pixels for Vision OCR (0 = original)")
+	fset.IntVar(&ocrMaxDim, "ocr-max-dim", imgocr.DefaultMaxDim, "max image dimension in pixels for Vision OCR (0 = original)")
 	fset.IntVar(&ocrJobs, "ocr-jobs", 2, "max concurrent Vision OCR requests per PDF")
 	fset.StringVar(&taxonomyPath, "taxonomy", "", "external taxonomy rules JSON path")
 	fset.StringVar(&manifestPath, "manifest", "", "write JSONL index manifest to path")

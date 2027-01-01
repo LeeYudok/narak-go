@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -13,6 +14,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,6 +45,26 @@ type PageInput struct {
 
 const ocrPrompt = "이미지에 포함된 모든 텍스트, 표, 수치를 빠짐없이 한국어 마크다운으로 정확히 전사하세요. 설명 없이 전사 결과만 출력하세요."
 
+// pagePrompt asks for the text inside diagrams too: told to describe a picture
+// in one line, models drop its labels.
+const pagePrompt = ocrPrompt + " 맞춤법이 틀렸거나 어색한 글자도 고치지 말고 인쇄된 그대로 옮기세요." +
+	" 구성도·흐름도·화면 그림 안의 글자도 위에서 아래로 한 줄에 하나씩 목록으로 모두 옮기고, 그림에 대한 설명은 쓰지 마세요." +
+	" 서명과 워터마크는 제외하세요."
+
+// DefaultMaxDim keeps the small labels of an A4 scan legible while a local
+// model still answers in time; full 300 dpi pages (3508 px) often did not.
+const DefaultMaxDim = 2800
+
+// requestTimeout covers a dense page on a local model.
+const requestTimeout = 300 * time.Second
+
+// maxOutputTokens stops a local model that keeps generating without end. A
+// diagram page took 850 to 1,800 tokens.
+const maxOutputTokens = 8192
+
+// errTruncated reports an answer cut at maxOutputTokens.
+var errTruncated = errors.New("OCR output exceeded the token limit")
+
 // OCRImage sends the image at imgPath to cfg.URL and returns the transcribed text.
 func OCRImage(cfg OCRConfig, imgPath string) (string, error) {
 	raw, err := os.ReadFile(imgPath)
@@ -55,7 +77,7 @@ func OCRImage(cfg OCRConfig, imgPath string) (string, error) {
 
 // OCRPage transcribes an encoded page image.
 func OCRPage(cfg OCRConfig, raw []byte, ext string) (string, error) {
-	return ocrBytes(cfg, raw, ext, ocrPrompt+" 그림은 한 줄로 설명하고 서명과 워터마크는 제외하세요.")
+	return ocrBytes(cfg, raw, ext, pagePrompt)
 }
 
 // OCRPages transcribes multiple page images concurrently using a bounded worker
@@ -139,12 +161,17 @@ func ocrBytes(cfg OCRConfig, raw []byte, ext, prompt string) (string, error) {
 		ext = "png"
 	}
 
-	client := &http.Client{Timeout: 90 * time.Second}
-	var out string
-	if strings.Contains(cfg.URL, "/api/generate") {
-		out, err = callOllama(client, cfg, b64, prompt)
-	} else {
-		out, err = callOpenAI(client, cfg, ext, b64, prompt)
+	client := &http.Client{Timeout: requestTimeout}
+	call := func() (string, error) {
+		if strings.Contains(cfg.URL, "/api/generate") {
+			return callOllama(client, cfg, b64, prompt)
+		}
+		return callOpenAI(client, cfg, ext, b64, prompt)
+	}
+	out, err := call()
+	if runaway(err) {
+		// Sampling differs per request, so a second try usually ends normally.
+		out, err = call()
 	}
 	if err == nil && cachePath != "" && out != "" {
 		if mkErr := os.MkdirAll(cfg.CacheDir, 0o755); mkErr == nil {
@@ -154,12 +181,19 @@ func ocrBytes(cfg OCRConfig, raw []byte, ext, prompt string) (string, error) {
 	return out, err
 }
 
+// runaway reports whether err means the model did not finish its answer.
+func runaway(err error) bool {
+	var ne net.Error
+	return errors.Is(err, errTruncated) || (errors.As(err, &ne) && ne.Timeout())
+}
+
 func callOllama(client *http.Client, cfg OCRConfig, b64, prompt string) (string, error) {
 	payload := map[string]any{
-		"model":  cfg.Model,
-		"prompt": prompt,
-		"images": []string{b64},
-		"stream": false,
+		"model":   cfg.Model,
+		"prompt":  prompt,
+		"images":  []string{b64},
+		"stream":  false,
+		"options": map[string]int{"num_predict": maxOutputTokens},
 	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequest(http.MethodPost, cfg.URL, bytes.NewReader(body))
@@ -177,10 +211,14 @@ func callOllama(client *http.Client, cfg OCRConfig, b64, prompt string) (string,
 		return "", fmt.Errorf("ollama status %d: %s", resp.StatusCode, strings.TrimSpace(string(rb)))
 	}
 	var out struct {
-		Response string `json:"response"`
+		Response   string `json:"response"`
+		DoneReason string `json:"done_reason"`
 	}
 	if err := json.Unmarshal(rb, &out); err != nil {
 		return "", err
+	}
+	if out.DoneReason == "length" {
+		return "", errTruncated
 	}
 	return strings.TrimSpace(out.Response), nil
 }
