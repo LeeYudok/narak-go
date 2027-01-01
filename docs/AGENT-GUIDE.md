@@ -71,7 +71,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `detect` | `d` | 내용 우선 방식으로 실제 포맷, 컨테이너 종류, 확장자 불일치 여부를 탭 구분으로 출력한다. |
 | `check` | `k` | 임시 변환 후 글자 수와 표 개수를 세어 품질(`OK`, `SCANNED_OR_EMPTY`, `FAIL`)을 진단한다. |
 | `classify` | `f` | 감지된 포맷과 규칙(`-rules`)에 따라 파일을 하위 폴더로 분류한다. |
-| `version` | `--version` | `CHANGELOG.md`에 내장된 현재 버전(`nk 0.5.0` 형식)을 출력한다. |
+| `version` | `--version` | `CHANGELOG.md`에 내장된 현재 버전(`nk 0.6.0` 형식)을 출력한다. |
 
 ### 3.2 주요 플래그
 
