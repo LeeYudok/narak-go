@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strconv"
@@ -28,10 +29,17 @@ type Document struct {
 	pageNumbers map[uint64]int
 	// dests 는 이름 붙은 목적지마다의 쪽 번호다.
 	dests map[string]int
+	// encrypted 는 본문이 암호화됐는지다.
+	encrypted bool
 }
 
 // Open 은 PDF 바이트를 파싱해 Document 를 만든다.
 func Open(data []byte) (*Document, error) {
+	// Offsets count from the header, which a byte order mark or a mail header
+	// may push back.
+	if at := bytes.Index(data[:min(len(data), headerSearch)], []byte("%PDF-")); at > 0 {
+		data = data[at:]
+	}
 	d := &Document{
 		data:   data,
 		xref:   map[uint64]int64{},
@@ -48,8 +56,18 @@ func Open(data []byte) (*Document, error) {
 	if err := d.loadXref(off); err != nil {
 		return nil, err
 	}
+	if d.encrypted {
+		return nil, ErrEncrypted
+	}
 	return d, nil
 }
+
+// headerSearch is how far into the file the header may start.
+const headerSearch = 1024
+
+// ErrEncrypted reports a PDF whose text and images are encrypted. Reading it
+// as it stands would give garbage.
+var ErrEncrypted = errors.New("pdf: encrypted document is not supported")
 
 // findStartXref 는 마지막 "startxref" 위치의 오프셋을 찾는다.
 func (d *Document) findStartXref() (int, error) {
@@ -82,6 +100,7 @@ func (d *Document) loadXref(off int) error {
 			if d.root.kind == objNull {
 				d.root = trailer["Root"]
 			}
+			d.encrypted = d.encrypted || trailer["Encrypt"].kind != objNull
 			off = intOf(trailer["Prev"])
 			continue
 		}
@@ -99,6 +118,7 @@ func (d *Document) loadXref(off int) error {
 		if d.root.kind == objNull {
 			d.root = str.Dict["Root"]
 		}
+		d.encrypted = d.encrypted || str.Dict["Encrypt"].kind != objNull
 		off = intOf(str.Dict["Prev"])
 	}
 	return nil
