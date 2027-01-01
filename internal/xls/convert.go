@@ -3,7 +3,6 @@ package xls
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"narak/internal/xlsx/model"
 )
@@ -96,22 +95,22 @@ func rowCells(cells []Cell) model.Row {
 }
 
 func cellText(c Cell) string {
-	switch t := c.Value.(type) {
-	case nil:
-		return ``
-	case string:
-		return t
-	case bool:
-		if t {
-			return `TRUE`
+	switch c.Type {
+	case TypeError, TypeString:
+		return c.Value.Text
+	case TypeDate:
+		return c.Value.Date.Format("2006-01-02")
+	case TypeNumeric:
+		return trimFloat(c.Value.Number)
+	case TypeBoolean:
+		if c.Value.Boolean {
+			return "TRUE"
 		}
-		return `FALSE`
-	case float64:
-		return trimFloat(t)
-	case time.Time:
-		return t.Format(`2006-01-02`)
+		return "FALSE"
+	case TypeBlank:
+		return ""
 	default:
-		return fmt.Sprint(t)
+		return ""
 	}
 }
 

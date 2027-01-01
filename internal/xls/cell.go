@@ -38,13 +38,21 @@ const (
 	TypeBlank
 )
 
+// CellValue stores the payload selected by Cell.Type.
+type CellValue struct {
+	Text    string
+	Number  float64
+	Boolean bool
+	Date    time.Time
+}
+
 // Cell is a single spreadsheet cell.
 type Cell struct {
 	// Column is the spreadsheet-style column label, e.g. "A", "B", "AA".
 	Column string
 
 	// Value holds the actual value of the cell. Its type is indicated by Type.
-	Value any
+	Value CellValue
 
 	// Index is the 0-based index of this cell within its row.
 	Index int
@@ -87,7 +95,7 @@ func addCellString(col int, value string) Cell {
 	return Cell{
 		Column: columnLabel(col),
 		Type:   TypeString,
-		Value:  value,
+		Value:  CellValue{Text: value},
 		Index:  col,
 	}
 }
@@ -96,7 +104,7 @@ func addCellNumeric(col int, value float64) Cell {
 	return Cell{
 		Column: columnLabel(col),
 		Type:   TypeNumeric,
-		Value:  value,
+		Value:  CellValue{Number: value},
 		Index:  col,
 	}
 }
@@ -105,7 +113,7 @@ func addCellBoolean(col int, value bool) Cell {
 	return Cell{
 		Column: columnLabel(col),
 		Type:   TypeBoolean,
-		Value:  value,
+		Value:  CellValue{Boolean: value},
 		Index:  col,
 	}
 }
@@ -114,7 +122,7 @@ func addCellError(col int, value string) Cell {
 	return Cell{
 		Column: columnLabel(col),
 		Type:   TypeError,
-		Value:  value,
+		Value:  CellValue{Text: value},
 		Index:  col,
 	}
 }
@@ -123,7 +131,7 @@ func addCellDate(col int, value time.Time) Cell {
 	return Cell{
 		Column: columnLabel(col),
 		Type:   TypeDate,
-		Value:  value,
+		Value:  CellValue{Date: value},
 		Index:  col,
 	}
 }
@@ -132,7 +140,7 @@ func addCellBlank(col int) Cell {
 	return Cell{
 		Column: columnLabel(col),
 		Type:   TypeBlank,
-		Value:  nil,
+		Value:  CellValue{},
 		Index:  col,
 	}
 }

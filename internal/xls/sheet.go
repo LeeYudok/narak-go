@@ -219,9 +219,9 @@ func (f *File) readSheetRows(sheet Sheet, yield func(Row) bool, merge func(biffR
 			}
 
 			if isBoolean {
-				add(rw, addCellBoolean(col, value.(bool)))
+				add(rw, addCellBoolean(col, value.Boolean))
 			} else {
-				add(rw, addCellError(col, value.(string)))
+				add(rw, addCellError(col, value.Text))
 			}
 		case recFORMULA:
 			rw, col, ixfe, value, kind, err := rec.parseFORMULA()
@@ -236,14 +236,14 @@ func (f *File) readSheetRows(sheet Sheet, yield func(Row) bool, merge func(biffR
 				continue
 			case formulaNumeric:
 				if f.isDateXFE(ixfe) {
-					add(rw, addCellDate(col, f.excelDateTime(value.(float64))))
+					add(rw, addCellDate(col, f.excelDateTime(value.Number)))
 				} else {
-					add(rw, addCellNumeric(col, value.(float64)))
+					add(rw, addCellNumeric(col, value.Number))
 				}
 			case formulaBoolean:
-				add(rw, addCellBoolean(col, value.(bool)))
+				add(rw, addCellBoolean(col, value.Boolean))
 			case formulaErrorValue:
-				add(rw, addCellError(col, value.(string)))
+				add(rw, addCellError(col, value.Text))
 			case formulaBlank:
 				add(rw, addCellBlank(col))
 			}

@@ -108,14 +108,6 @@ func ParseCLSID(s string) (CLSID, error) {
 	return c, nil
 }
 
-func MustParseCLSID(s string) CLSID {
-	c, err := ParseCLSID(s)
-	if err != nil {
-		panic(err)
-	}
-	return c
-}
-
 func (c CLSID) String() string {
 	return fmt.Sprintf("%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
 		c[3], c[2], c[1], c[0], c[5], c[4], c[7], c[6],

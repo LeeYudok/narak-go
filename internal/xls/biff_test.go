@@ -320,12 +320,12 @@ func TestParseNumericAndCellRecords(t *testing.T) {
 	// BOOLERR
 	beTrue := []byte{1, 0, 2, 0, 0, 0, 1, 0}
 	rw, col, v, isBool, err := (biffRecord{recType: recBOOLERR, data: beTrue}).parseBOOLERR()
-	if err != nil || rw != 1 || col != 2 || !isBool || v != true {
+	if err != nil || rw != 1 || col != 2 || !isBool || !v.Boolean {
 		t.Fatalf("parseBOOLERR(true) = (%d,%d,%v,%v,%v)", rw, col, v, isBool, err)
 	}
 	beErr := []byte{1, 0, 3, 0, 0, 0, 0x07, 1}
 	rw, col, v, isBool, err = (biffRecord{recType: recBOOLERR, data: beErr}).parseBOOLERR()
-	if err != nil || rw != 1 || col != 3 || isBool || v != "#DIV/0!" {
+	if err != nil || rw != 1 || col != 3 || isBool || v.Text != "#DIV/0!" {
 		t.Fatalf("parseBOOLERR(err) = (%d,%d,%v,%v,%v)", rw, col, v, isBool, err)
 	}
 	if _, _, _, _, err := (biffRecord{recType: recBOOLERR, data: make([]byte, 7)}).parseBOOLERR(); err == nil {
@@ -482,31 +482,31 @@ func TestParseFormulaAndString(t *testing.T) {
 	var numRes [8]byte
 	binary.LittleEndian.PutUint64(numRes[:], math.Float64bits(99.25))
 	rw, col, ixfe, v, kind, err := makeFormula(1, 0, 2, numRes).parseFORMULA()
-	if err != nil || rw != 1 || col != 0 || ixfe != 2 || kind != formulaNumeric || v != 99.25 {
+	if err != nil || rw != 1 || col != 0 || ixfe != 2 || kind != formulaNumeric || v.Number != 99.25 {
 		t.Fatalf("formulaNumeric = (%d,%d,%d,%v,%v,%v)", rw, col, ixfe, v, kind, err)
 	}
 
 	// String pending
 	_, _, _, v, kind, err = makeFormula(1, 1, 0, [8]byte{0, 0, 0, 0, 0, 0, 0xFF, 0xFF}).parseFORMULA()
-	if err != nil || kind != formulaStringPending || v != nil {
+	if err != nil || kind != formulaStringPending || v != (CellValue{}) {
 		t.Fatalf("formulaStringPending = (%v,%v,%v)", v, kind, err)
 	}
 
 	// Boolean
 	_, _, _, v, kind, err = makeFormula(1, 2, 0, [8]byte{1, 0, 1, 0, 0, 0, 0xFF, 0xFF}).parseFORMULA()
-	if err != nil || kind != formulaBoolean || v != true {
+	if err != nil || kind != formulaBoolean || !v.Boolean {
 		t.Fatalf("formulaBoolean = (%v,%v,%v)", v, kind, err)
 	}
 
 	// Error
 	_, _, _, v, kind, err = makeFormula(1, 3, 0, [8]byte{2, 0, 0x2A, 0, 0, 0, 0xFF, 0xFF}).parseFORMULA()
-	if err != nil || kind != formulaErrorValue || v != "#N/A" {
+	if err != nil || kind != formulaErrorValue || v.Text != "#N/A" {
 		t.Fatalf("formulaErrorValue = (%v,%v,%v)", v, kind, err)
 	}
 
 	// Blank
 	_, _, _, v, kind, err = makeFormula(1, 4, 0, [8]byte{3, 0, 0, 0, 0, 0, 0xFF, 0xFF}).parseFORMULA()
-	if err != nil || kind != formulaBlank || v != nil {
+	if err != nil || kind != formulaBlank || v != (CellValue{}) {
 		t.Fatalf("formulaBlank = (%v,%v,%v)", v, kind, err)
 	}
 

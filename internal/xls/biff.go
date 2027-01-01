@@ -196,9 +196,9 @@ func (rec biffRecord) parseNUMBER() (row, col int, ixfe uint16, value float64, e
 	return row, col, ixfe, value, nil
 }
 
-func (rec biffRecord) parseBOOLERR() (row, col int, value any, isBoolean bool, err error) {
+func (rec biffRecord) parseBOOLERR() (row, col int, value CellValue, isBoolean bool, err error) {
 	if len(rec.data) < 8 {
-		return 0, 0, nil, false, errors.New("malformed BOOLERR record")
+		return 0, 0, CellValue{}, false, errors.New("malformed BOOLERR record")
 	}
 
 	row = int(binary.LittleEndian.Uint16(rec.data[0:2]))
@@ -206,9 +206,9 @@ func (rec biffRecord) parseBOOLERR() (row, col int, value any, isBoolean bool, e
 	isBoolean = rec.data[7] == 0
 
 	if isBoolean {
-		value = rec.data[6] != 0
+		value = CellValue{Boolean: rec.data[6] != 0}
 	} else {
-		value = formulaError(rec.data[6])
+		value = CellValue{Text: formulaError(rec.data[6])}
 	}
 
 	return row, col, value, isBoolean, nil
@@ -381,9 +381,9 @@ const (
 	formulaBlank
 )
 
-func (rec biffRecord) parseFORMULA() (row, col int, ixfe uint16, value any, kind formulaKind, err error) {
+func (rec biffRecord) parseFORMULA() (row, col int, ixfe uint16, value CellValue, kind formulaKind, err error) {
 	if len(rec.data) < 14 {
-		return 0, 0, 0, nil, 0, errors.New("malformed FORMULA record")
+		return 0, 0, 0, CellValue{}, 0, errors.New("malformed FORMULA record")
 	}
 
 	row = int(binary.LittleEndian.Uint16(rec.data[0:2]))
@@ -396,19 +396,19 @@ func (rec biffRecord) parseFORMULA() (row, col int, ixfe uint16, value any, kind
 	if resultBytes[6] == 0xFF && resultBytes[7] == 0xFF {
 		switch resultBytes[0] {
 		case 0:
-			return row, col, ixfe, nil, formulaStringPending, nil
+			return row, col, ixfe, CellValue{}, formulaStringPending, nil
 		case 1:
-			return row, col, ixfe, resultBytes[2] != 0, formulaBoolean, nil
+			return row, col, ixfe, CellValue{Boolean: resultBytes[2] != 0}, formulaBoolean, nil
 		case 2:
-			return row, col, ixfe, formulaError(resultBytes[2]), formulaErrorValue, nil
+			return row, col, ixfe, CellValue{Text: formulaError(resultBytes[2])}, formulaErrorValue, nil
 		case 3:
-			return row, col, ixfe, nil, formulaBlank, nil
+			return row, col, ixfe, CellValue{}, formulaBlank, nil
 		default:
-			return 0, 0, 0, nil, 0, errors.New("unknown formula result type")
+			return 0, 0, 0, CellValue{}, 0, errors.New("unknown formula result type")
 		}
 	}
 
-	return row, col, ixfe, math.Float64frombits(binary.LittleEndian.Uint64(resultBytes)), formulaNumeric, nil
+	return row, col, ixfe, CellValue{Number: math.Float64frombits(binary.LittleEndian.Uint64(resultBytes))}, formulaNumeric, nil
 }
 
 func (rec biffRecord) parseSTRING(rr *recordReader) (string, error) {
