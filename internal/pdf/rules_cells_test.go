@@ -208,3 +208,34 @@ func TestPAE_PDF_NotOneRowTable_Spec(t *testing.T) {
 		}
 	})
 }
+
+// 제목을 칸 폭에 맞춰 낱글자로 벌려 쓰고 아래 행을 비운 서식도 표다. 옆 칸의 글자가
+// 세로선에 붙어 있어도 칸을 나눈다.
+func TestPAE_PDF_SpacedHeadings_Spec(t *testing.T) {
+	letters := func(text string, left, right, y float64) []TextRun {
+		rs := []rune(text)
+		return []TextRun{{X: left, End: left + 10, Y: y, Size: 10, Text: string(rs[0])}, {X: right - 10, End: right, Y: y, Size: 10, Text: string(rs[1])}}
+	}
+	grid := func(ys ...float64) pageRules {
+		var rules pageRules
+		for _, y := range ys {
+			rules.horizontal = append(rules.horizontal, ruleLine{y, 100, 220})
+		}
+		for _, x := range []float64{100, 160, 220} {
+			rules.vertical = append(rules.vertical, ruleLine{x, ys[len(ys)-1], ys[0]})
+		}
+		return rules
+	}
+	var runs []TextRun
+	for _, c := range []struct {
+		text        string
+		left, right float64
+		y           float64
+	}{{"신고", 102, 158, 685}, {"주재", 162, 218, 685}, {"일자", 102, 158, 665}, {"원수", 162, 218, 665}} {
+		runs = append(runs, letters(c.text, c.left, c.right, c.y)...)
+	}
+	form := placeTables(append([]TextRun(nil), runs...), grid(700, 660, 640, 620))
+	if len(form) != 1 || !strings.HasPrefix(form[0].table, "|신 고 일 자|주 재 원 수|\n|---|---|\n") {
+		t.Errorf("서식을 표로 읽지 못했다: %+v", form)
+	}
+}
