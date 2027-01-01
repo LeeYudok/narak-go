@@ -170,6 +170,8 @@ type grid struct {
 	xs, ys     []float64 // xs 는 왼쪽부터, ys 는 위부터
 	horizontal []ruleLine
 	vertical   []ruleLine
+	// listed 는 강조선을 뺀 표다. 칸의 줄은 쌓인 행이 아니라 목록이다.
+	listed bool
 }
 
 // findGrids 는 서로 만나는 가로선과 세로선의 묶음마다 격자를 만든다.
@@ -217,7 +219,7 @@ func findGrids(rules pageRules) []grid {
 	var out []grid
 	for _, root := range order {
 		if g := members[root]; g.measure() {
-			out = append(out, *g)
+			out = append(out, g.splitStacked()...)
 		}
 	}
 	return out
@@ -301,12 +303,18 @@ func (g *grid) table(words []TextRun, loose bool) ([][]string, bool) {
 		}
 	}
 	inside := make([][]TextRun, rows*cols)
+	var prev TextRun
+	at := -1
 	for _, w := range words {
 		r, c := slot(g.ys, w.Y+w.Size*0.3), slot(g.xs, (w.X+textRunEnd(w))/2)
 		if r < 0 || c < 0 {
 			continue
 		}
 		i := root[r*cols+c]
+		if at >= 0 && at != i && w.spills(prev, g.xs[c], words) {
+			i = at
+		}
+		prev, at = w, i
 		inside[i] = append(inside[i], w)
 	}
 	cells := map[int]bool{}
@@ -317,13 +325,18 @@ func (g *grid) table(words []TextRun, loose bool) ([][]string, bool) {
 	filled := 0
 	for r := range rows {
 		row := make([][]textLine, cols)
+		rights := make([]float64, cols)
 		for c := range cols {
+			rights[c] = g.xs[c+1]
+			for k := c + 1; k < cols && root[r*cols+k] == r*cols+c; k++ {
+				rights[c] = g.xs[k+1]
+			}
 			if ws := inside[r*cols+c]; len(ws) > 0 {
 				row[c] = buildLines(ws)
 				filled++
 			}
 		}
-		out = append(out, splitStackedRow(row)...)
+		out = append(out, splitStackedRow(row, rights, g.listed)...)
 	}
 	out = dropEmpty(out)
 	if loose {
@@ -338,15 +351,18 @@ func (g *grid) table(words []TextRun, loose bool) ([][]string, bool) {
 // splitStackedRow 는 가로선 없이 여러 행을 쌓아 둔 칸들을 행으로 나눈다. 셋 이상의 칸(수량만 있는 칸은 둘)이
 // 같은 높이에 같은 수(셋 이상)의 줄을 띄엄띄엄 두었을 때만 나누고, 줄이 더 많은 칸은
 // 줄마다 바로 위 행에 붙인다.
-func splitStackedRow(row [][]textLine) [][]string {
-	anchor := stackAnchor(row)
+func splitStackedRow(row [][]textLine, rights []float64, listed bool) [][]string {
+	anchor := []textLine{}
+	if !listed {
+		anchor = stackAnchor(row)
+	}
 	out := make([][]string, max(1, len(anchor)))
 	for i := range out {
 		out[i] = make([]string, len(row))
 	}
 	for c, lines := range row {
 		if len(anchor) == 0 {
-			out[0][c] = joinLines(lines)
+			out[0][c] = joinLines(lines, rights[c], listed)
 			continue
 		}
 		for _, ln := range lines {
@@ -464,14 +480,6 @@ func dropEmpty(rows [][]string) [][]string {
 	return out
 }
 
-func joinLines(lines []textLine) string {
-	parts := make([]string, 0, len(lines))
-	for _, ln := range lines {
-		parts = append(parts, joinCells(splitLine(ln)))
-	}
-	return strings.Join(parts, " ")
-}
-
 // area 는 쪽 안의 네모난 자리다.
 type area struct{ left, bottom, right, top float64 }
 
@@ -552,6 +560,9 @@ func placeGrids(runs []TextRun, rules pageRules, open int) []TextRun {
 		in := place.inside(runs, nil)
 		if len(in) == 0 {
 			continue
+		}
+		if open == 1 {
+			g, g.listed = g.dropMarks(in)
 		}
 		cells, ok := g.table(in, open > 1)
 		if !ok || isChart(in) {
@@ -800,7 +811,16 @@ func bandedCells(lines []textLine) [][]string {
 	return alignCells(rows, fit)
 }
 
+// endTable 은 바로 앞에 쓴 것이 표이면 빈 줄을 넣는다. 빈 줄이 없으면 마크다운은 다음
+// 표를 앞 표의 행으로 읽는다.
+func endTable(sb *strings.Builder) {
+	if strings.HasSuffix(sb.String(), "|\n") {
+		sb.WriteByte('\n')
+	}
+}
+
 func writeTable(sb *strings.Builder, rows [][]string) {
+	endTable(sb)
 	for i, row := range rows {
 		for _, text := range row {
 			sb.WriteByte('|')

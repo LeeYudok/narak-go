@@ -16,6 +16,8 @@ type TextRun struct {
 	// End 는 마지막 글자의 오른쪽 끝 X 다. 0 이면 폭을 모른다.
 	End  float64
 	Bold bool
+	// spaced 는 이 글 바로 앞에 공백 글자가 있었는지다.
+	spaced bool
 	// role 은 구조 태그가 이 글에 준 구실이다.
 	role structRole
 	// turn 은 쪽의 글과 다르게 누운 방향이다(1, 2, 3 은 90, 180, 270도). endY 는 그
@@ -139,6 +141,7 @@ const (
 
 // contentMachine 은 콘텐츠 연산자를 실행하며 텍스트 런을 수집한다.
 type contentMachine struct {
+	blank      bool // 마지막으로 그린 글자가 공백이었는지
 	d          *Document
 	page       Dict
 	runs       []TextRun
@@ -468,16 +471,17 @@ func (m *contentMachine) showString(bs []byte) {
 				blanks = 0
 			}
 			if text.Len() == 0 {
-				run = TextRun{X: x, Y: y, Size: size, Bold: ts.font != nil && ts.font.bold, role: m.role(), turn: dir}
+				run = TextRun{X: x, Y: y, Size: size, Bold: ts.font != nil && ts.font.bold, role: m.role(), turn: dir, spaced: m.blank}
 			}
 			for ; blanks > 0 && text.Len() > 0; blanks-- {
 				text.WriteByte(' ')
 			}
-			blanks = 0
+			blanks, m.blank = 0, false
 			text.WriteString(g.text)
 			run.End, run.endY = end, endY
 		} else if g.text != "" {
 			blanks++
+			m.blank = true
 		}
 		space := ts.charSpace
 		if g.wordSpace {

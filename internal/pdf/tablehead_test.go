@@ -146,6 +146,6 @@ func TestPAE_PDF_StackedTables_Spec(t *testing.T) {
 	row(636, second, "Task", "WiC", "WSC", "Multi", "ReCoRD")
 	row(616, second, "human", "76.1", "93.8", "62.3", "92.5")
 	row(600, second, "model", "69.6", "64.6", "24.1", "71.3")
-	wantText(t, pageOf(drawn(content, nil)), "|Task|BoolQ|COPA|RTE|\n|---|---|---|---|\n|human|89.0|91.0|94.8|\n|model|69.0|77.4|70.6|\n"+
+	wantText(t, pageOf(drawn(content, nil)), "|Task|BoolQ|COPA|RTE|\n|---|---|---|---|\n|human|89.0|91.0|94.8|\n|model|69.0|77.4|70.6|\n\n"+
 		"|Task|WiC|WSC|Multi|ReCoRD|\n|---|---|---|---|---|\n|human|76.1|93.8|62.3|92.5|\n|model|69.6|64.6|24.1|71.3|\n")
 }
