@@ -32,6 +32,9 @@ func TestPAE_PDF_FontEncoding_Spec(t *testing.T) {
 		font := Dict{"Subtype": nameObject("Type0"), "Encoding": nameObject(Name(encoding)), "DescendantFonts": arrayObject([]object{dictObject(extra)})}
 		return font
 	}
+	collection := func(registry, ordering string) Dict {
+		return Dict{"CIDSystemInfo": dictObject(Dict{"Registry": stringObject(registry), "Ordering": stringObject(ordering)})}
+	}
 	cases := []struct {
 		name, encoded, want string
 		font                Dict
@@ -50,6 +53,8 @@ func TestPAE_PDF_FontEncoding_Spec(t *testing.T) {
 			Dict{"Subtype": nameObject("Type3"), "Widths": arrayObject([]object{numberObject(500.0)}), "Encoding": dictObject(differences(numberObject(5.0), nameObject("g1"), nameObject("g2")))}, 2},
 		{"UCS2 encoding", "<AC000041>", "가A", cid("UniKS-UCS2-H", Dict{}), 0},
 		{"KSC encoding", "<B0A141>", "가A", cid("KSCms-UHC-H", Dict{}), 0},
+		{"Korea1 CIDs without ToUnicode", "<00220001043E00B1FFFF>", "A|가»\uFFFD", cid("Identity-H", collection("Adobe", "Korea1")), 1},
+		{"another collection's CIDs", "<0022>", "\uFFFD", cid("Identity-H", collection("Adobe", "Identity")), 1},
 		{"identity without ToUnicode", "<00410042>", "\uFFFD\uFFFD", cid("Identity-H", Dict{}), 2},
 	}
 	for _, tc := range cases {

@@ -172,6 +172,9 @@ type grid struct {
 	vertical   []ruleLine
 	// listed 는 강조선을 뺀 표다. 칸의 줄은 쌓인 행이 아니라 목록이다.
 	listed bool
+	// partial 은 안에 다른 격자가 있거나 옆에 글이 더 있는 격자다. 홀로 한 행짜리 표가
+	// 될 수 없다.
+	partial bool
 }
 
 // findGrids 는 서로 만나는 가로선과 세로선의 묶음마다 격자를 만든다.
@@ -219,6 +222,10 @@ func findGrids(rules pageRules) []grid {
 	var out []grid
 	for _, root := range order {
 		if g := members[root]; g.measure() {
+			if walls := g.openEnds(); len(walls) > 0 {
+				g.vertical = append(g.vertical, walls...)
+				g.measure()
+			}
 			out = append(out, g.splitStacked()...)
 		}
 	}
@@ -341,6 +348,9 @@ func (g *grid) table(words []TextRun, loose bool) ([][]string, bool) {
 	out = dropEmpty(out)
 	if loose {
 		out = mergeSplitColumns(out)
+	}
+	if !loose && isHeadRow(out) && g.fullWidth(g.ys[0]) && g.fullWidth(g.ys[rows]) && !hasColumns(inside) && !g.cutsWord(words) {
+		return out, !g.partial
 	}
 	if filled < 3 || filled*10 < len(cells)*3 || len(out) < 2 {
 		return out, false
@@ -499,6 +509,16 @@ func (a area) inside(runs, buf []TextRun) []TextRun {
 	return in
 }
 
+// hasNeighbor 는 자리의 왼쪽이나 오른쪽에 같은 높이의 글이 있는지 본다.
+func (a area) hasNeighbor(runs []TextRun) bool {
+	for _, r := range runs {
+		if y := r.Y + r.Size*0.3; y > a.bottom && y < a.top && r.table == "" && !a.holds(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // outside 는 표로 확정한 뒤에만 나머지 글을 모은다.
 func (a area) outside(runs []TextRun) []TextRun {
 	out := make([]TextRun, 0, len(runs))
@@ -555,8 +575,10 @@ const maxOpenRows = 200
 
 // placeGrids 는 격자마다 표를 만든다. 격자 위아래로 열이 맞는 줄은 open 개까지 더한다.
 func placeGrids(runs []TextRun, rules pageRules, open int) []TextRun {
-	for _, g := range findGrids(rules) {
+	grids := findGrids(rules)
+	for i, g := range grids {
 		place := area{g.xs[0], g.ys[len(g.ys)-1], g.xs[len(g.xs)-1], g.ys[0]}
+		g.partial = g.enclosesAny(grids, i) || place.hasNeighbor(runs)
 		in := place.inside(runs, nil)
 		if len(in) == 0 {
 			continue
