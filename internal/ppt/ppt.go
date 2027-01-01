@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"narak/internal/textenc"
 	"narak/internal/xls/cfb"
 )
 
@@ -177,7 +178,7 @@ func getPersistDirectoryEntries(pptDoc io.ReaderAt, offsets []int64) (map[uint32
 			persistID := persist & 0x000FFFFF
 			cPersist := ((persist & 0xFFF00000) >> 20) & 0xFFF
 			j += persistOffsetEntrySize
-			for k := 0; k < int(cPersist+1) && k < 0x100000; k++ {
+			for k := 0; k < int(cPersist); k++ {
 				// 데이터가 짧아 오프셋을 더 읽을 수 없으면 중단한다.
 				if j+persistOffsetEntrySize > len(data) {
 					break
@@ -244,7 +245,7 @@ func decodeTextChars(b []byte) string {
 	for i := 0; i+1 < len(b); i += 2 {
 		u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
 	}
-	return string(utf16.Decode(u))
+	return textenc.ReplaceSymbols(string(utf16.Decode(u)))
 }
 
 // decodeTextBytes 는 1바이트 당 1코드 유닛(low byte)으로 저장된 텍스트를 되돌린다.

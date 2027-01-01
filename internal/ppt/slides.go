@@ -64,22 +64,37 @@ type slideMeta struct {
 	notesID   uint32
 	title     string
 	blocks    []string
-	seen      map[string]bool
-	notes     string
+	// outline counts the lines taken from the document's outline. Some writers
+	// repeat that text in the slide's shapes.
+	outline map[string]int
+	notes   string
 }
 
-func (s *slideMeta) addText(textType uint32, raw string) {
+// addOutline adds text that the document keeps outside the slide.
+func (s *slideMeta) addOutline(textType uint32, raw string) {
 	for _, line := range splitPPTParagraphs(raw) {
-		if line == "" || s.seen[line] {
+		s.outline[line]++
+		s.addLine(textType, line)
+	}
+}
+
+// addShape adds text of a shape on the slide, unless the outline had it.
+func (s *slideMeta) addShape(textType uint32, raw string) {
+	for _, line := range splitPPTParagraphs(raw) {
+		if s.outline[line] > 0 {
+			s.outline[line]--
 			continue
 		}
-		s.seen[line] = true
-		if (textType == 0 || textType == 6) && s.title == "" {
-			s.title = line
-		} else {
-			s.blocks = append(s.blocks, line)
-		}
+		s.addLine(textType, line)
 	}
+}
+
+func (s *slideMeta) addLine(textType uint32, line string) {
+	if (textType == 0 || textType == 6) && s.title == "" {
+		s.title = line
+		return
+	}
+	s.blocks = append(s.blocks, line)
 }
 
 func extractStructuredSlides(docCont record, pptRa io.ReaderAt, persist map[uint32]int64) []Slide {
@@ -102,7 +117,7 @@ func extractStructuredSlides(docCont record, pptRa io.ReaderAt, persist map[uint
 					if len(child.data) >= 16 {
 						pid := binary.LittleEndian.Uint32(child.data[0:4])
 						sid := binary.LittleEndian.Uint32(child.data[12:16])
-						cur = &slideMeta{persistID: pid, slideID: sid, seen: make(map[string]bool)}
+						cur = &slideMeta{persistID: pid, slideID: sid, outline: make(map[string]int)}
 						metas = append(metas, cur)
 						if sid != 0 {
 							bySlideID[sid] = cur
@@ -115,11 +130,11 @@ func extractStructuredSlides(docCont record, pptRa io.ReaderAt, persist map[uint
 					}
 				case recordTypeTextCharsAtom:
 					if cur != nil {
-						cur.addText(curTextType, decodeTextChars(child.data))
+						cur.addOutline(curTextType, decodeTextChars(child.data))
 					}
 				case recordTypeTextBytesAtom:
 					if cur != nil {
-						cur.addText(curTextType, decodeTextBytes(child.data))
+						cur.addOutline(curTextType, decodeTextBytes(child.data))
 					}
 				}
 			})
@@ -192,9 +207,9 @@ func collectSlideRecord(rec record, m *slideMeta) {
 					curTextType = binary.LittleEndian.Uint32(sub.data[0:4])
 				}
 			case recordTypeTextCharsAtom:
-				m.addText(curTextType, decodeTextChars(sub.data))
+				m.addShape(curTextType, decodeTextChars(sub.data))
 			case recordTypeTextBytesAtom:
-				m.addText(curTextType, decodeTextBytes(sub.data))
+				m.addShape(curTextType, decodeTextBytes(sub.data))
 			default:
 				if isContainerData(sub.data) {
 					walk(sub)
