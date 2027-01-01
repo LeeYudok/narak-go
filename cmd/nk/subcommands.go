@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -97,17 +96,19 @@ func runClassify(args []string) error {
 }
 
 type convertOpts struct {
-	outDir      string
-	format      string
-	anchors     bool
-	recursive   bool
-	frontmatter bool
-	images      bool
-	ocrCfg      imgocr.OCRConfig
-	rules       []frontmatter.Rule
-	manifest    string
-	manifestMu  *sync.Mutex
-	workers     int
+	outDir           string
+	format           string
+	anchors          bool
+	recursive        bool
+	frontmatter      bool
+	images           bool
+	ocrCfg           imgocr.OCRConfig
+	rules            []frontmatter.Rule
+	manifest         string
+	index            *manifestWriter
+	logPath          string
+	separateArchives bool
+	workers          int
 	// sinks receive the per-file log records (-log, -v). log is set by
 	// convertTargets for the length of one run.
 	sinks []recordSink
@@ -166,6 +167,7 @@ func runConvert(args []string) error {
 	if rw.enabled() && toFile == "" {
 		return fmt.Errorf("nk convert: -rewrite and -rewrite-prompt need -t")
 	}
+
 	workers := jobs
 	if workers <= 0 {
 		workers = autoWorkers()
@@ -211,12 +213,6 @@ func runConvert(args []string) error {
 		}
 		rules = loaded
 	}
-	if manifestPath != "" {
-		if err := os.MkdirAll(filepath.Dir(manifestPath), 0o755); err != nil {
-			return err
-		}
-		_ = os.Remove(manifestPath)
-	}
 	opts := convertOpts{
 		outDir:      outDir,
 		format:      format,
@@ -232,26 +228,10 @@ func runConvert(args []string) error {
 			MaxDim:   ocrMaxDim,
 			Workers:  ocrJobs,
 		},
-		rules:      rules,
-		manifest:   manifestPath,
-		manifestMu: &sync.Mutex{},
-		workers:    workers,
-	}
-	if outDir != "" {
-		if err := os.MkdirAll(outDir, 0o755); err != nil {
-			return fmt.Errorf("create output dir %s: %w", outDir, err)
-		}
-	}
-	if logPath != "" {
-		if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
-			return fmt.Errorf("create log dir: %w", err)
-		}
-		lf, err := os.Create(logPath)
-		if err != nil {
-			return fmt.Errorf("create log %s: %w", logPath, err)
-		}
-		defer lf.Close()
-		opts.sinks = append(opts.sinks, jsonlSink{w: lf})
+		rules:    rules,
+		manifest: manifestPath,
+		logPath:  logPath,
+		workers:  workers,
 	}
 	if verbose {
 		opts.sinks = append(opts.sinks, humanSink{w: os.Stderr})
@@ -269,7 +249,6 @@ type convertInput struct {
 // worker pool, so later arguments are never dropped. Every converted file
 // produces one log record for opts.sinks, followed by one summary.
 func convertTargets(args []string, opts convertOpts) error {
-	start := time.Now()
 	var files []convertInput
 	for _, arg := range args {
 		found, err := collectInputs(arg, opts.recursive)
@@ -278,12 +257,44 @@ func convertTargets(args []string, opts convertOpts) error {
 		}
 		files = append(files, found...)
 	}
-	opts.log = startConvLog(opts.sinks, start)
-	err := convertFiles(files, opts)
-	if lerr := opts.log.close(); lerr != nil && err == nil {
-		return fmt.Errorf("write convert log: %w", lerr)
+	// Resolve all paths before opening a log or starting a worker.
+	opts.separateArchives = len(files) > 1
+	if err := validateOutputPaths(opts.logPath, opts.manifest, files); err != nil {
+		return err
 	}
-	return err
+	if err := checkOutputNames(files, opts); err != nil {
+		return err
+	}
+	if opts.outDir != "" {
+		if err := os.MkdirAll(opts.outDir, 0o755); err != nil {
+			return fmt.Errorf("create output dir %s: %w", opts.outDir, err)
+		}
+	}
+	for _, path := range []string{opts.logPath, opts.manifest} {
+		if path != "" {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return err
+			}
+		}
+	}
+	if opts.logPath != "" {
+		lf, err := os.Create(opts.logPath)
+		if err != nil {
+			return fmt.Errorf("create log %s: %w", opts.logPath, err)
+		}
+		defer lf.Close()
+		opts.sinks = append(opts.sinks, jsonlSink{w: lf})
+	}
+	return runWithManifest(opts.manifest, func(index *manifestWriter) error {
+		opts.index = index
+		start := time.Now()
+		opts.log = startConvLog(opts.sinks, start)
+		err := convertFiles(files, opts)
+		if lerr := opts.log.close(); lerr != nil && err == nil {
+			return fmt.Errorf("write convert log: %w", lerr)
+		}
+		return err
+	})
 }
 
 // convertFiles runs convertOne over files on a pool of opts.workers and
@@ -420,17 +431,37 @@ func convertArchive(full, logPath, rel string, opts convertOpts) error {
 		return &archiveError{err: err}
 	}
 	defer os.RemoveAll(tmpDir)
+	if opts.outDir == "" {
+		opts.outDir = filepath.Dir(full)
+	}
+	if opts.separateArchives {
+		opts.outDir = filepath.Join(opts.outDir, filepath.Base(full)+".extracted")
+		if err := os.MkdirAll(opts.outDir, 0o755); err != nil {
+			return &archiveError{err: err}
+		}
+	}
 	extracted, err := archive.Extract(full, tmpDir, archive.DefaultMaxBytes)
 	if err != nil {
 		return &archiveError{err: err}
 	}
-	var failures []error
+	var members []convertInput
 	for _, ef := range extracted {
-		if markdown.Supported(ef) {
-			member := "::" + filepath.Base(ef)
-			if cerr := convertOne(ef, logPath+member, rel+member, opts); cerr != nil {
-				failures = append(failures, cerr)
-			}
+		if !markdown.Supported(ef) {
+			continue
+		}
+		nested, err := filepath.Rel(tmpDir, ef)
+		if err != nil {
+			return &archiveError{err: err}
+		}
+		members = append(members, convertInput{full: ef, rel: "::" + filepath.ToSlash(nested)})
+	}
+	if err := checkOutputNames(members, opts); err != nil {
+		return &archiveError{err: err}
+	}
+	var failures []error
+	for _, m := range members {
+		if err := convertOne(m.full, logPath+m.rel, rel+m.rel, opts); err != nil {
+			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
@@ -439,12 +470,15 @@ func convertArchive(full, logPath, rel string, opts convertOpts) error {
 // convertFile converts one document and runs the -i, -m, -manifest and -F
 // steps on it. It returns the converter's report and the final output path.
 func convertFile(full, rel string, opts convertOpts) (markdown.Report, string, error) {
+	var meta frontmatter.Meta
 	rep, err := markdown.ConvertFileWithOutput(full, opts.outDir, opts.images, func(mdPath string) error {
 		return attachContent(mdPath, full, opts)
 	}, func(mdPath string) (string, error) {
-		if err := prepareOutput(mdPath, full, rel, opts); err != nil {
+		m, err := prepareOutput(mdPath, full, rel, opts)
+		if err != nil {
 			return "", err
 		}
+		meta = m
 		return formattedOutPath(mdPath, opts.format), nil
 	})
 	if err != nil {
@@ -456,6 +490,11 @@ func convertFile(full, rel string, opts convertOpts) (markdown.Report, string, e
 			}
 		}
 		return rep, "", fmt.Errorf("convert %s: %w", full, err)
+	}
+	if opts.manifest != "" {
+		if err := opts.index.append(meta); err != nil {
+			return rep, "", err
+		}
 	}
 	mdPath := docir.MarkdownOutPath(full, opts.outDir)
 	return rep, formattedOutPath(mdPath, opts.format), nil
@@ -491,28 +530,28 @@ func countImages(path string) int {
 	return len(imgs)
 }
 
-func prepareOutput(mdPath, full, rel string, opts convertOpts) error {
+func prepareOutput(mdPath, full, rel string, opts convertOpts) (frontmatter.Meta, error) {
+	var meta frontmatter.Meta
 	if opts.frontmatter || opts.manifest != "" {
-		meta, err := buildDocMeta(full, rel, mdPath, opts.rules)
+		var err error
+		meta, err = buildDocMeta(full, rel, mdPath, opts.rules)
 		if err != nil {
-			return err
+			return meta, err
 		}
 		if opts.frontmatter {
 			body, err := os.ReadFile(mdPath)
 			if err != nil {
-				return err
+				return meta, err
 			}
 			if err := os.WriteFile(mdPath, append([]byte(frontmatter.FormatYAML(meta)), body...), 0o644); err != nil {
-				return err
-			}
-		}
-		if opts.manifest != "" {
-			if err := appendManifest(opts.manifest, opts.manifestMu, meta); err != nil {
-				return err
+				return meta, err
 			}
 		}
 	}
-	return writeFormattedOutput(mdPath, rel, opts.format, opts.anchors)
+	if err := writeFormattedOutput(mdPath, rel, opts.format, opts.anchors); err != nil {
+		return meta, err
+	}
+	return meta, nil
 }
 
 func appendImages(mdPath, srcPath string, opts convertOpts) error {
@@ -687,20 +726,4 @@ func buildDocMeta(srcPath, rel, mdPath string, rules []frontmatter.Rule) (frontm
 		Summary:         summary,
 		Tags:            kws,
 	}, nil
-}
-
-func appendManifest(path string, mu *sync.Mutex, m frontmatter.Meta) error {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.Write(append(b, '\n'))
-	return err
 }
