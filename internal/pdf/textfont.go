@@ -42,6 +42,8 @@ type fontInfo struct {
 	firstChar int
 	widths    []float64
 	cidWidths map[int]float64
+	// cidTexts 는 코드가 곧 표준 글자 모음의 CID 인 글꼴에서 CID 별 글자다(korea1Table).
+	cidTexts []string
 	// missing 은 폭이 적히지 않은 글자의 폭, unit 은 폭 단위의 크기다.
 	missing, unit float64
 	// em 은 Type 3 글꼴에서 글꼴 크기 1 의 실제 글자 높이다.
@@ -149,6 +151,25 @@ func (d *Document) readCompositeFont(fi *fontInfo, dict Dict) {
 		fi.missing = dw[0]
 	}
 	fi.cidWidths = d.readCIDWidths(desc)
+	// ToUnicode 가 없거나 빠뜨린 글자도 글자 모음이 표준이면 CID 로 알 수 있다.
+	if fi.codes == codeTwoByte && d.ordering(desc) == "Korea1" {
+		fi.cidTexts = korea1Table()
+	}
+}
+
+// ordering 은 CID 글꼴이 쓰는 Adobe 글자 모음의 이름이다. 모르면 빈 문자열이다.
+func (d *Document) ordering(desc Dict) string {
+	info, err := resolveDict(d, desc["CIDSystemInfo"])
+	if err != nil {
+		return ""
+	}
+	registry, _ := d.resolveRef(info["Registry"])
+	order, _ := d.resolveRef(info["Ordering"])
+	if name, ok := registry.asString(); !ok || name != "Adobe" {
+		return ""
+	}
+	name, _ := order.asString()
+	return name
 }
 
 // readCIDWidths 는 W 배열(c [w ...] 또는 c1 c2 w)을 CID 별 폭으로 펼친다.
@@ -324,7 +345,13 @@ func (fi *fontInfo) compositeGlyph(bs []byte) (glyph, int) {
 		r, ok := textenc.DecodeEUCKRPair(bs[0], bs[1])
 		text, g.unknown = string(r), !ok
 	default:
-		text, g.unknown = string(utf8.RuneError), true
+		known := false
+		if n == 2 {
+			text, known = cidText(fi.cidTexts, int(bs[0])<<8|int(bs[1]))
+		}
+		if !known {
+			text, g.unknown = string(utf8.RuneError), true
+		}
 	}
 	g.text = text
 	return g, n

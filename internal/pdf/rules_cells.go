@@ -283,6 +283,95 @@ func hasOwnColumn(a, b []float64) bool {
 	return false
 }
 
+// minOpenRows 는 나란히 끝난 가로선이 행을 나눈 선이라고 볼 최소 수다.
+const minOpenRows = 3
+
+// openEnds 는 표 왼쪽 끝에서 나란히 시작한 가로선들이 오른쪽 끝에 못 미쳐 같은 자리에서
+// 끝날 때 그 자리를 잇는 세로선을 돌려준다. 그 오른쪽은 선이 없어도 다른 칸이다.
+func (g *grid) openEnds() []ruleLine {
+	left, right := g.xs[0], g.xs[len(g.xs)-1]
+	lines := append([]ruleLine(nil), g.horizontal...)
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].at < lines[j].at })
+	var out []ruleLine
+	for i := 0; i < len(lines); {
+		end := i + 1
+		for end < len(lines) && math.Abs(lines[end].to-lines[i].to) <= ruleSnap && lines[end].from <= left+ruleSnap {
+			end++
+		}
+		at := lines[i].to
+		known := math.Abs(g.xs[nearest(g.xs, at)]-at) <= ruleSnap
+		if end-i >= minOpenRows && lines[i].from <= left+ruleSnap && at < right-ruleSnap && !known {
+			bottom := lines[i].at
+			if i > 0 {
+				bottom = lines[i-1].at // 맨 아래 행은 표의 아래 테두리까지다.
+			}
+			out = append(out, ruleLine{at, bottom, lines[end-1].at})
+		}
+		i = end
+	}
+	return out
+}
+
+// isHeadRow 는 글이 있는 행이 하나뿐이고 그 행의 칸이 모두 찼는지 본다. 제목 줄만 적힌
+// 빈 서식이다.
+func isHeadRow(rows [][]string) bool {
+	if len(rows) != 1 || len(rows[0]) < 2 {
+		return false
+	}
+	for _, text := range rows[0] {
+		if text == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// enclosesAny 는 self 번째가 아닌 격자 가운데 안에 놓인 것이 있는지 본다.
+func (g *grid) enclosesAny(grids []grid, self int) bool {
+	right, bottom := g.xs[len(g.xs)-1], g.ys[len(g.ys)-1]
+	for i, o := range grids {
+		if i != self && o.xs[0] >= g.xs[0]-ruleSnap && o.xs[len(o.xs)-1] <= right+ruleSnap &&
+			o.ys[0] <= g.ys[0]+ruleSnap && o.ys[len(o.ys)-1] >= bottom-ruleSnap {
+			return true
+		}
+	}
+	return false
+}
+
+// cutsWord 는 세로선 양쪽의 글이 한 낱말처럼 붙어 있는지 본다. 문장 속 글자에 친 테두리다.
+func (g *grid) cutsWord(words []TextRun) bool {
+	for _, x := range g.xs[1 : len(g.xs)-1] {
+		for _, a := range words {
+			if end := textRunEnd(a); end > x+a.Size/2 || end < x-a.Size/2 {
+				continue
+			}
+			for _, b := range words {
+				gap := b.X - textRunEnd(a)
+				if b.X >= x-b.Size/2 && math.Abs(a.Y-b.Y) < 1 && math.Abs(gap) <= headerWordGap*b.Size {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// hasColumns 는 여러 열로 벌어진 줄이 둘 이상인 칸이 있는지 본다. 칸 안에 다른 표가 있다.
+func hasColumns(cells [][]TextRun) bool {
+	for _, words := range cells {
+		spread := 0
+		for _, ln := range buildLines(words) {
+			if len(splitCells(ln)) >= 2 {
+				spread++
+			}
+		}
+		if spread >= 2 {
+			return true
+		}
+	}
+	return false
+}
+
 const circledDigits = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 
 func firstRune(s string) rune {

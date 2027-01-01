@@ -149,3 +149,62 @@ func TestPAE_PDF_SpreadTitle_Spec(t *testing.T) {
 		}
 	}
 }
+
+// 표 폭에 못 미쳐 나란히 끝난 가로선도 행을 나눈다. 선이 끝난 자리의 오른쪽은 다른 칸이다.
+func TestPAE_PDF_OpenRowEnds_Spec(t *testing.T) {
+	frame := "150 700 m 150 640 l S\n" + stroke(100, 250, 700) + stroke(100, 250, 680) + stroke(100, 250, 660) + stroke(100, 400, 640)
+	words := show("dept", 105, 686) + show("tax", 155, 686) + show("name", 105, 666) + show("Park", 155, 666) +
+		show("tel", 105, 646) + show("000", 155, 646) + show("Office", 340, 666)
+	wantText(t, pageOf(drawn(frame+words, nil)), "|dept|tax|Office|\n|---|---|---|\n|name|Park||\n|tel|000||\n")
+}
+
+// 제목 줄만 적힌 빈 서식도 표다. 병합된 첫 칸의 글은 제목 줄에 둔다.
+func TestPAE_PDF_BlankForm_Spec(t *testing.T) {
+	label := show("Arrears", 105, 676) + show("(won)", 105, 662)
+	heads := show("Year", 205, 706) + show("Item", 305, 706)
+	form := "200 720 m 200 620 l S\n300 720 m 300 620 l S\n" + stroke(100, 400, 720) + stroke(200, 400, 700) + stroke(200, 400, 680) +
+		stroke(200, 400, 660) + stroke(200, 400, 640) + stroke(100, 400, 620)
+	wantText(t, pageOf(drawn(form+label+heads, nil)), "|Arrears (won)|Year|Item|\n|---|---|---|\n")
+
+	row := "200 720 m 200 660 l S\n"
+	purpose := show("Purpose", 105, 686) + show("[ ] Payment", 205, 704) + show("[ ] Moving", 205, 686) + show("[ ] Other", 205, 668)
+	borders := stroke(100, 400, 720) + stroke(100, 400, 660)
+	wantText(t, pageOf(drawn(row+borders+purpose, nil)), "|Purpose|[ ] Payment [ ] Moving [ ] Other|\n|---|---|\n")
+}
+
+// 칸처럼 생겼어도 홀로 한 행짜리 표가 될 수 없는 것들이다.
+func TestPAE_PDF_NotOneRowTable_Spec(t *testing.T) {
+	one := ruled([]int{100, 200, 300}, []int{700, 680})
+	words := show("left", 105, 686) + show("right", 205, 686)
+	hasRow := func(content string) bool { return strings.Contains(pageOf(drawn(content, nil)), "|---|") }
+	cases := []struct {
+		name, content string
+		table         bool
+	}{
+		{"complete border", one + words, true},
+		{"no upper border", "200 700 m 200 680 l S\n" + stroke(100, 300, 680) + words, false},
+		{"text beside it", one + words + show("label", 40, 686), false},
+		{"rule through a word", one + show("inter", 175, 686) + show("nal", 201, 686), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasRow(tc.content); got != tc.table {
+				t.Errorf("table = %v, want %v:\n%s", got, tc.table, pageOf(drawn(tc.content, nil)))
+			}
+		})
+	}
+	t.Run("columns inside a cell", func(t *testing.T) {
+		got := pageOf(drawn(ruled([]int{100, 200, 400}, []int{700, 640})+show("side", 105, 666)+
+			show("a", 205, 680)+show("b", 300, 680)+show("c", 205, 660)+show("d", 300, 660), nil))
+		if !strings.Contains(got, "|a|b|") || !strings.Contains(got, "|c|d|") {
+			t.Errorf("칸 안의 열이 한 줄로 섞였다:\n%s", got)
+		}
+	})
+	t.Run("frame around another table", func(t *testing.T) {
+		inner := ruled([]int{210, 250, 290}, []int{690, 670, 650}) + show("a", 215, 676) + show("b", 255, 676) + show("c", 215, 656) + show("d", 255, 656)
+		got := pageOf(drawn(ruled([]int{100, 200, 300}, []int{700, 640})+show("side", 105, 666)+inner, nil))
+		if !strings.Contains(got, "|a|b|\n|---|---|\n|c|d|") {
+			t.Errorf("안쪽 표가 사라졌다:\n%s", got)
+		}
+	})
+}
