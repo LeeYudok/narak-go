@@ -15,8 +15,6 @@ import (
 	"narak/internal/xls/cfb"
 )
 
-const recBOF = 0x0809
-
 func biffBOF(substreamType uint16) []byte {
 	payload := make([]byte, 16)
 	binary.LittleEndian.PutUint16(payload[0:2], 0x0600) // BIFF8

@@ -106,6 +106,7 @@ func (f *File) readSheetRows(sheet Sheet, yield func(Row) bool, merge func(biffR
 			return
 		}
 
+		rec = f.normalize(rec)
 		if rec.recType != recSTRING {
 			formulaString = nil
 		}

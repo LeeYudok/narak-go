@@ -245,6 +245,9 @@ func Probe(ra io.ReaderAt, size int64) Result {
 		}
 		return r
 	}
+	if looksLikeOldExcel(head) {
+		return Result{Format: FormatXLS, Reason: "Excel 3.0/4.0 BOF record"}
+	}
 	t := FromBytes(head, size)
 	r := Result{Container: t}
 	switch t {
@@ -279,6 +282,13 @@ func Probe(ra io.ReaderAt, size int64) Result {
 		}
 	}
 	return r
+}
+
+// looksLikeOldExcel recognises an Excel 3.0 or 4.0 worksheet, a bare record
+// stream that opens with a BOF record.
+func looksLikeOldExcel(head []byte) bool {
+	return len(head) >= 8 && head[0] == 0x09 && (head[1] == 0x02 || head[1] == 0x04) &&
+		head[2] >= 6 && head[2] <= 8 && head[3] == 0 && head[6] == 0x10 && head[7] == 0
 }
 
 // WithExt applies the file extension ext as a tie-break and fills
