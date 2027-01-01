@@ -93,6 +93,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `-v` | 없음 | 파일별 변환 진행 상태와 최종 요약을 사람이 읽는 한 줄 형식으로 stderr에 출력한다. |
 | `-ocr-url URL` | 없음 | 첨부 이미지나 스캔 PDF OCR(광학 문자 인식)용 Vision 엔드포인트 URL을 지정한다. |
 | `-ocr-model NAME` | 없음 | Vision OCR 모델 이름을 지정한다. `-ocr-key-env`, `-ocr-cache`와 함께 쓴다. |
+| `-ocr-max-dim N` | 2800 | OCR에 보낼 이미지의 긴 변을 N픽셀로 제한한다. `0`은 원본 크기다. 크게 보낼수록 작은 글자를 잘 읽지만 느리다. |
 | `-llm-url URL` | 없음 | `-rewrite`용 OpenAI 호환 API 주소를 지정한다. (`llmgw`, vLLM, Ollama `/v1` 지원) |
 | `-llm-model NAME` | 없음 | `-rewrite`에 쓸 모델이나 라우트 이름을 지정한다. 기본 키 환경변수는 `OPENCODE_LLMGW_KEY`다. |
 | `-rewrite PROFILE` | 없음 | `-t`와 함께 쓰며, LLM이 원문을 재구성한 마크다운을 대상 포맷으로 쓴다. (`report`, `report-plain`, `tidy`) |
