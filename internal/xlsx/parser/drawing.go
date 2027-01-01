@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"io"
 	"path"
+	"sort"
 	"strings"
 
 	"narak/internal/xlsx/model"
@@ -31,11 +32,21 @@ func sheetDrawing(zr *zip.ReadCloser, sheetEntry string) []model.Image {
 }
 
 // drawingForSheet returns the zip path of the drawing referenced by a
-// worksheet, or "" when the sheet has no drawing.
+// worksheet, or "" when the sheet has no drawing. A sheet with comments or
+// form controls also refers to a legacy VML drawing, which holds no DrawingML
+// pictures or charts, so .vml targets are passed over. Relationships are
+// visited in Id order: ranging over the map picked the VML part on some runs
+// and dropped the sheet's images and charts.
 func drawingForSheet(zr *zip.ReadCloser, sheetEntry string) string {
 	rels := relTargets(zr, sheetRelsPath(sheetEntry))
-	for _, target := range rels {
-		if strings.Contains(target, "drawing") {
+	ids := make([]string, 0, len(rels))
+	for id := range rels {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		target := rels[id]
+		if strings.Contains(target, "drawing") && !strings.EqualFold(path.Ext(target), ".vml") {
 			return normalizeRelPath(sheetEntry, target)
 		}
 	}

@@ -25,7 +25,7 @@ Q
 	m := &contentMachine{
 		ctm: [6]float64{1, 0, 0, 1, 0, 0},
 	}
-	m.process(tokenizeContent(stream))
+	m.process(stream)
 	runs := dedupeFakeBoldRuns(m.runs)
 	if len(runs) != 4 {
 		t.Fatalf("expected 4 runs, got %d", len(runs))
@@ -60,7 +60,7 @@ ET
 	m := &contentMachine{
 		ctm: [6]float64{1, 0, 0, 1, 0, 0},
 	}
-	m.process(tokenizeContent(stream))
+	m.process(stream)
 	runs := dedupeFakeBoldRuns(m.runs)
 	if len(runs) != 2 {
 		t.Fatalf("expected 2 runs after fake-bold dedupe, got %d: %+v", len(runs), runs)
@@ -80,7 +80,7 @@ EI
 2 1 (last) "
 ET`)
 	m := &contentMachine{ctm: [6]float64{1, 0, 0, 1, 0, 0}}
-	m.process(tokenizeContent(stream))
+	m.process(stream)
 	want := []TextRun{
 		{Text: "A", X: 40, Y: 100, Size: 10, End: 45, endY: 100},
 		{Text: "B C", X: 47, Y: 100, Size: 10, End: 66, endY: 100},

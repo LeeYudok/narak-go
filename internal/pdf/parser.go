@@ -20,6 +20,8 @@ type Document struct {
 	objStm map[uint64]objStmRef
 	objs   map[uint64]interface{}
 	fonts  map[uint64]*fontInfo
+	// cachedStreamBytes 는 objs 에 캐시한 스트림의 풀린 바이트 합이다.
+	cachedStreamBytes int
 	// tags 는 한 번 읽은 구조 태그 트리다.
 	tags *structTree
 	// pageNumbers 는 쪽 객체 번호마다의 쪽 번호(1부터)다. Pages 가 채운다.
@@ -190,17 +192,61 @@ func (d *Document) parseXrefStream(str *Stream) error {
 	return nil
 }
 
-// parseIndirect 는 간접 객체 헤더(num gen obj)와 값, 선택적 stream 을 읽는다.
-func (d *Document) parseIndirect(l *lexer) (interface{}, error) {
+// parseIndirectHeader 는 간접 객체 머리(num gen obj)를 읽는다.
+func parseIndirectHeader(l *lexer) error {
 	l.skipWS()
 	if _, err := l.parseNumber(); err != nil {
-		return nil, fmt.Errorf("pdf: 객체 번호 오류: %w", err)
+		return fmt.Errorf("pdf: 객체 번호 오류: %w", err)
 	}
 	if _, err := l.parseNumber(); err != nil {
-		return nil, fmt.Errorf("pdf: 객체 세대 오류: %w", err)
+		return fmt.Errorf("pdf: 객체 세대 오류: %w", err)
 	}
 	if tok := l.readToken(); tok != "obj" {
-		return nil, fmt.Errorf("pdf: 'obj' 기대, %q 받음", tok)
+		return fmt.Errorf("pdf: 'obj' 기대, %q 받음", tok)
+	}
+	return nil
+}
+
+// streamDict 는 r 이 가리키는 스트림 객체의 사전만 읽는다. 스트림 데이터는
+// 풀지 않으므로, 그림처럼 글 추출에 쓰지 않을 큰 스트림의 종류를 값싸게 본다.
+// 스트림이 아니거나 읽지 못하면 false 다.
+func (d *Document) streamDict(r Ref) (Dict, bool) {
+	if o, ok := d.objs[r.Num]; ok {
+		s, ok := o.(*Stream)
+		if !ok {
+			return nil, false
+		}
+		return s.Dict, true
+	}
+	off, ok := d.xref[r.Num]
+	if !ok || off < 0 || off >= int64(len(d.data)) {
+		return nil, false
+	}
+	l := &lexer{b: d.data, i: int(off)}
+	if err := parseIndirectHeader(l); err != nil {
+		return nil, false
+	}
+	val, err := l.parseValue()
+	if err != nil {
+		return nil, false
+	}
+	dict, ok := val.(Dict)
+	if !ok {
+		return nil, false
+	}
+	l.skipWS()
+	return dict, tokenIs(l, "stream")
+}
+
+// maxCachedStreamBytes 는 objs 에 캐시하는 풀린 스트림 바이트의 상한이다.
+// 넘는 스트림은 캐시하지 않고 쓸 때마다 다시 풀어, 쪽이 많은 문서도 메모리가
+// 모든 쪽의 콘텐츠만큼 늘지 않는다.
+const maxCachedStreamBytes = 32 << 20
+
+// parseIndirect 는 간접 객체 헤더(num gen obj)와 값, 선택적 stream 을 읽는다.
+func (d *Document) parseIndirect(l *lexer) (interface{}, error) {
+	if err := parseIndirectHeader(l); err != nil {
+		return nil, err
 	}
 	val, err := l.parseValue()
 	if err != nil {
@@ -254,6 +300,12 @@ func (d *Document) loadObject(num uint64) (interface{}, error) {
 	o, err := d.parseObjectAt(int(off))
 	if err != nil {
 		return nil, err
+	}
+	if s, ok := o.(*Stream); ok {
+		if d.cachedStreamBytes+len(s.Data) > maxCachedStreamBytes {
+			return o, nil
+		}
+		d.cachedStreamBytes += len(s.Data)
 	}
 	d.objs[num] = o
 	return o, nil

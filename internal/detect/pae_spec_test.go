@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"encoding/binary"
 	"errors"
 	"testing"
 )
@@ -102,6 +103,54 @@ func TestPAE_HWP_ProtectedInputErrorKinds_Spec(t *testing.T) {
 			var protected *Error
 			if !errors.Is(err, &Error{Kind: KindProtected}) || !errors.As(err, &protected) || protected.Format != c.format {
 				t.Fatalf("Convertible = %v, want protected %s", err, c.format)
+			}
+		})
+	}
+}
+
+// TestPAE_BinaryOfficeEncrypted_Spec 는 암호가 걸린 PPT(암호화된 CurrentUserAtom)와
+// XLS(FILEPASS 레코드)를 보호된 문서로 감지하는지 고정한다. 감지하지 못하면
+// 암호화된 바이트를 레코드로 읽어 빈 결과를 내거나 수 GB를 할당한다.
+func TestPAE_BinaryOfficeEncrypted_Spec(t *testing.T) {
+	currentUser := func(token uint32) []byte {
+		b := make([]byte, 20)
+		binary.LittleEndian.PutUint32(b[4:8], 20)
+		binary.LittleEndian.PutUint32(b[12:16], token)
+		return b
+	}
+	biff := func(types ...uint16) []byte {
+		var b []byte
+		for _, typ := range types {
+			rec := make([]byte, 4+2)
+			binary.LittleEndian.PutUint16(rec[0:2], typ)
+			binary.LittleEndian.PutUint16(rec[2:4], 2)
+			b = append(b, rec...)
+		}
+		return b
+	}
+	const bof, codepage = 0x0809, 0x0042
+	cases := []struct {
+		name      string
+		streams   map[string][]byte
+		format    Format
+		encrypted bool
+	}{
+		{"ppt plain", map[string][]byte{"PowerPoint Document": {0}, "Current User": currentUser(0xE391C05F)}, FormatPPT, false},
+		{"ppt encrypted", map[string][]byte{"PowerPoint Document": {0}, "Current User": currentUser(pptEncryptedToken)}, FormatPPT, true},
+		{"ppt short current user", map[string][]byte{"PowerPoint Document": {0}, "Current User": {1, 2}}, FormatPPT, false},
+		{"xls plain", map[string][]byte{"Workbook": biff(bof, codepage, biffEOF, biffFilePass)}, FormatXLS, false},
+		{"xls FILEPASS", map[string][]byte{"Workbook": biff(bof, biffFilePass, codepage, biffEOF)}, FormatXLS, true},
+		{"biff5 FILEPASS", map[string][]byte{"Book": biff(bof, biffFilePass, biffEOF)}, FormatXLS, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := ProbeBytes(buildCFB(t, tc.streams))
+			if r.Format != tc.format || r.Encrypted != tc.encrypted {
+				t.Fatalf("Probe = %v encrypted=%v (%s), want %v encrypted=%v", r.Format, r.Encrypted, r.Reason, tc.format, tc.encrypted)
+			}
+			err := r.Convertible("x")
+			if got := errors.Is(err, &Error{Kind: KindProtected}); got != tc.encrypted {
+				t.Fatalf("Convertible = %v, want protected=%v", err, tc.encrypted)
 			}
 		})
 	}
