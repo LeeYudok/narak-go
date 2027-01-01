@@ -55,11 +55,11 @@ func plainContent(path string, f detect.Format) (string, error) {
 		}
 		return markdownFromCSV(records), nil
 	case ".html", ".htm":
-		b, err := readText(path)
+		b, err := os.ReadFile(path)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("read html %s: %w", path, err)
 		}
-		return htmlToMarkdown(string(b)), nil
+		return htmlToMarkdown(string(textenc.MarkupToUTF8(b))), nil
 	case ".sh":
 		b, err := readText(path)
 		if err != nil {
