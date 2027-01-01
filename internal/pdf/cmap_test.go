@@ -108,9 +108,9 @@ endbfchar`,
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmap := &Stream{Data: []byte(tt.cmap)}
-			page := Dict{"Resources": Dict{"Font": Dict{"F1": Dict{
-				"Subtype": Name("Type0"), "ToUnicode": cmap,
-			}}}}
+			page := Dict{"Resources": dictObject(Dict{"Font": dictObject(Dict{"F1": dictObject(Dict{
+				"Subtype": nameObject("Type0"), "ToUnicode": streamObject(cmap),
+			})})})}
 			m := contentMachine{d: &Document{}, page: page}
 			m.process([]byte("BT /F1 12 Tf " + tt.encoded + " Tj ET"))
 			if len(m.runs) != 1 {

@@ -28,22 +28,22 @@ func (e *StreamLimitError) Error() string {
 // 이미지 코덱 필터(DCTDecode)는 풀지 않고 인코딩된 바이트를 그대로 두며, 그
 // 코덱의 확장자("jpg")를 codec 으로 돌려준다. 이미지 추출은 이 바이트를 그대로 쓴다.
 func applyFilters(d *Document, dict Dict, raw []byte) (data []byte, codec string, err error) {
-	var filters []interface{}
-	switch f := dict["Filter"].(type) {
-	case nil:
+	var filters []object
+	switch f := dict["Filter"]; f.kind {
+	case objNull:
 		return raw, "", nil
-	case Name:
+	case objName:
 		filters = append(filters, f)
-	case []interface{}:
-		filters = f
+	case objArray:
+		filters = f.array
 	default:
-		return nil, "", fmt.Errorf("pdf: 잘못된 Filter %T", dict["Filter"])
+		return nil, "", fmt.Errorf("pdf: 잘못된 Filter %d", f.kind)
 	}
 
-	var dparms []interface{}
+	var dparms []object
 	var singleParm Dict
 	if v, ok := dict["DecodeParms"]; ok {
-		if arr, ok2 := v.([]interface{}); ok2 {
+		if arr, ok2 := v.asArray(); ok2 {
 			dparms = arr
 		} else {
 			singleParm, _ = resolveDict(d, v)
@@ -53,9 +53,9 @@ func applyFilters(d *Document, dict Dict, raw []byte) (data []byte, codec string
 	data = raw
 	for i, fil := range filters {
 		if codec != "" {
-			return nil, "", fmt.Errorf("pdf: 필터 %q 가 이미지 코덱 뒤에 있음", fil)
+			return nil, "", fmt.Errorf("pdf: 필터 %q 가 이미지 코덱 뒤에 있음", fil.text)
 		}
-		name, _ := fil.(Name)
+		name, _ := fil.asName()
 		var parms Dict
 		if i < len(dparms) {
 			parms, _ = resolveDict(d, dparms[i])
@@ -105,8 +105,8 @@ func decodeFlate(data []byte, parms Dict, limit int64) ([]byte, error) {
 }
 
 // intOf 는 Number 값(v)을 int 로 바꾼다.
-func intOf(v interface{}) int {
-	if f, ok := v.(float64); ok {
+func intOf(v object) int {
+	if f, ok := v.asNumber(); ok {
 		return int(f)
 	}
 	return 0

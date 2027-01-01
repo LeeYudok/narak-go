@@ -184,3 +184,24 @@ func TestPAE_PDF_SplitColumns_Spec(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkBandedPage(b *testing.B) {
+	for _, x := range []float64{20, 400} {
+		b.Run(fmt.Sprintf("textX%.0f", x), func(b *testing.B) {
+			var rules []ruleLine
+			var runs []TextRun
+			for i := 0; i <= 60; i++ {
+				y := float64(i * 12)
+				rules = append(rules, ruleLine{y, 0, 300})
+				for j := 0; j < 3; j++ {
+					left := x + float64(j*90)
+					runs = append(runs, TextRun{X: left, End: left + 15, Y: y + 2, Size: 9, Text: "100"})
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				placeBanded(runs, rules)
+			}
+		})
+	}
+}

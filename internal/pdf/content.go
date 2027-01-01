@@ -32,7 +32,7 @@ type cTok struct {
 	op  string
 	num float64
 	str []byte
-	arr []cTok
+	arr []object
 }
 
 func isNumStart(c byte) bool {
@@ -61,7 +61,7 @@ func scanContent(data []byte, emit func(cTok)) {
 				if err != nil {
 					return
 				}
-				if mcid, ok := props["MCID"].(float64); ok {
+				if mcid, ok := props["MCID"].asNumber(); ok {
 					emit(cTok{typ: 5, num: mcid})
 				}
 			} else if s, err := l.parseHexString(); err == nil {
@@ -69,16 +69,7 @@ func scanContent(data []byte, emit func(cTok)) {
 			}
 		case c == '[':
 			arr, _ := l.parseArray()
-			var ca []cTok
-			for _, v := range arr {
-				switch t := v.(type) {
-				case float64:
-					ca = append(ca, cTok{typ: 1, num: t})
-				case string:
-					ca = append(ca, cTok{typ: 2, str: []byte(t)})
-				}
-			}
-			emit(cTok{typ: 3, arr: ca})
+			emit(cTok{typ: 3, arr: arr})
 		case c == '/':
 			if n, err := l.parseName(); err == nil {
 				emit(cTok{typ: 4, str: []byte(n)})
@@ -175,7 +166,13 @@ func (m *contentMachine) process(data []byte) {
 	scanContent(data, func(tk cTok) {
 		if tk.typ == 0 {
 			m.eval(tk.op, pending)
-			pending = nil
+			// 보통 피연산자는 몇 개뿐이므로 큰 버퍼는 재사용하지 않는다.
+			if cap(pending) > 64 {
+				pending = nil
+			} else {
+				clear(pending)
+				pending = pending[:0]
+			}
 			return
 		}
 		pending = append(pending, tk)
@@ -341,7 +338,7 @@ func (m *contentMachine) loadFont(name string) *fontInfo {
 
 // loadFont 는 글꼴 자원 사전의 name 을 읽는다. 여러 쪽이 함께 쓰는 글꼴은 한 번만 푼다.
 func (d *Document) loadFont(fonts Dict, name string) *fontInfo {
-	ref, shared := fonts[name].(Ref)
+	ref, shared := fonts[name].asRef()
 	if fi, ok := d.fonts[ref.Num]; shared && ok {
 		return fi
 	}
@@ -370,7 +367,7 @@ func (m *contentMachine) drawForm(name string) {
 		return
 	}
 	ref := xobjects[name]
-	if r, ok := ref.(Ref); ok {
+	if r, ok := ref.asRef(); ok {
 		// 그림 XObject 는 풀지 않고 사전만 보고 건너뛴다.
 		if dict, ok := m.d.streamDict(r); ok {
 			if subtype, _ := resolveName(m.d, dict["Subtype"]); subtype != "Form" {
@@ -382,7 +379,7 @@ func (m *contentMachine) drawForm(name string) {
 	if err != nil {
 		return
 	}
-	form, ok := obj.(*Stream)
+	form, ok := obj.asStream()
 	if !ok {
 		return
 	}
@@ -410,12 +407,13 @@ func (m *contentMachine) drawForm(name string) {
 	m.Tm, m.lineMatrix = saved.Tm, saved.lineMatrix
 }
 
-func (m *contentMachine) showArray(arr []cTok) {
+func (m *contentMachine) showArray(arr []object) {
 	for _, t := range arr {
-		if t.typ == 1 {
+		switch t.kind {
+		case objNumber:
 			m.advance(-t.num / 1000 * m.text.fontSize * (1 + m.text.stretch))
-		} else if t.typ == 2 {
-			m.showString(t.str)
+		case objString:
+			m.showString([]byte(t.text))
 		}
 	}
 }
@@ -528,12 +526,25 @@ func mulMatrix(a, b [6]float64) [6]float64 {
 	}
 }
 
+// dedupeFakeBoldRuns 는 겹쳐 찍은 글을 원래 슬라이스에서 제거한다.
 func dedupeFakeBoldRuns(runs []TextRun) []TextRun {
 	if len(runs) <= 1 {
 		return runs
 	}
-	kept := make([]TextRun, 0, len(runs))
-	seen := make(map[string][]int, len(runs)) // 글마다 kept 의 자리
+	// 한 띠를 최대 허용 오차보다 넓게 잡으면 인접한 띠까지만 보면 된다.
+	// 같은 글자가 수천 번 나오는 표에서도 다른 줄 전체를 순회하지 않는다.
+	height := 2.0
+	for _, r := range runs {
+		height = math.Max(height, math.Abs(r.Size))
+	}
+	type key struct {
+		text string
+		band float64
+	}
+	// 같은 글자와 띠에 속한 런을 인덱스로 연결한다. 0은 목록의 끝이다.
+	head := make(map[key]int)
+	prev := make([]int, 0, len(runs))
+	kept := runs[:0]
 	for _, r := range runs {
 		tol := math.Max(1.0, math.Abs(r.Size)*0.3)
 		tolX := tol
@@ -541,15 +552,25 @@ func dedupeFakeBoldRuns(runs []TextRun) []TextRun {
 			// 좁은 글자가 이어지면(ll) 다음 글자까지 거리가 짧다.
 			tolX = math.Min(tol, (r.End-r.X)/2)
 		}
+		band := math.Floor(r.Y / height)
 		dup := false
-		for _, i := range seen[r.Text] {
-			dup = dup || math.Abs(r.X-kept[i].X) <= tolX && math.Abs(r.Y-kept[i].Y) <= tol
+		for offset := -1; offset <= 1 && !dup; offset++ {
+			for n := head[key{r.Text, band + float64(offset)}]; n != 0; n = prev[n-1] {
+				old := kept[n-1]
+				if math.Abs(r.X-old.X) <= tolX && math.Abs(r.Y-old.Y) <= tol {
+					dup = true
+					break
+				}
+			}
 		}
 		if !dup {
-			seen[r.Text] = append(seen[r.Text], len(kept))
+			k := key{r.Text, band}
+			prev = append(prev, head[k])
 			kept = append(kept, r)
+			head[k] = len(kept)
 		}
 	}
+	clear(runs[len(kept):])
 	return kept
 }
 
@@ -574,7 +595,7 @@ func takeLastString(p []cTok) ([]byte, bool) {
 	return nil, false
 }
 
-func takeLastArray(p []cTok) ([]cTok, bool) {
+func takeLastArray(p []cTok) ([]object, bool) {
 	for i := len(p) - 1; i >= 0; i-- {
 		if p[i].typ == 3 {
 			return p[i].arr, true
@@ -635,7 +656,7 @@ func takeFontOperand(p []cTok) (string, float64, bool) {
 }
 
 // pageResourceRef 는 페이지(또는 부모 체인)의 Resources에서 자원 참조를 찾는다.
-func pageResourceRef(d *Document, page Dict, key string) (interface{}, bool) {
+func pageResourceRef(d *Document, page Dict, key string) (object, bool) {
 	p := page
 	for range maxPageTreeDepth {
 		if res, ok := p["Resources"]; ok {
@@ -655,26 +676,26 @@ func pageResourceRef(d *Document, page Dict, key string) (interface{}, bool) {
 		}
 		p = nd
 	}
-	return nil, false
+	return object{}, false
 }
 
 // array 는 값(참조 포함)을 배열로 해석한다.
-func (d *Document) array(v interface{}) (arr []interface{}, ok bool) {
+func (d *Document) array(v object) (arr []object, ok bool) {
 	o, err := d.resolveRef(v)
 	if err != nil {
 		return arr, false
 	}
-	arr, ok = o.([]interface{})
+	arr, ok = o.asArray()
 	return arr, ok
 }
 
 // streamBytes 는 값(참조 포함)을 스트림으로 해석해 디코딩된 데이터를 반환한다.
-func (d *Document) streamBytes(v interface{}) ([]byte, error) {
+func (d *Document) streamBytes(v object) ([]byte, error) {
 	o, err := d.resolveRef(v)
 	if err != nil {
 		return nil, err
 	}
-	if s, ok := o.(*Stream); ok {
+	if s, ok := o.asStream(); ok {
 		return s.Data, nil
 	}
 	return nil, errors.New("pdf: 스트림 아님")
@@ -703,7 +724,7 @@ func (d *Document) collectPages(node Dict, out *[]Dict, seen map[uint64]bool) er
 	kids, _ := d.array(node["Kids"])
 	if typ == "Pages" || (typ == "" && kids != nil) {
 		for _, k := range kids {
-			if ref, ok := k.(Ref); ok {
+			if ref, ok := k.asRef(); ok {
 				if seen[ref.Num] {
 					continue
 				}
@@ -717,7 +738,7 @@ func (d *Document) collectPages(node Dict, out *[]Dict, seen map[uint64]bool) er
 			if err := d.collectPages(child, out, seen); err != nil {
 				return err
 			}
-			if ref, ok := k.(Ref); ok && d.pageNumbers != nil && len(*out) == before+1 {
+			if ref, ok := k.asRef(); ok && d.pageNumbers != nil && len(*out) == before+1 {
 				if _, isNode := d.pageNumbers[ref.Num]; !isNode {
 					d.pageNumbers[ref.Num] = before + 1
 				}
@@ -809,7 +830,7 @@ func (d *Document) visibleRuns(page Dict, runs []TextRun, turn [6]float64) []Tex
 // 함께 돌려준다. Contents 가 없는 빈 쪽은 정상이다.
 func (d *Document) pageContent(page Dict) ([]byte, []string) {
 	skipped := []string{}
-	if page["Contents"] == nil {
+	if page["Contents"].kind == objNull {
 		return []byte{}, skipped
 	}
 	parts, ok := d.array(page["Contents"])
@@ -817,6 +838,9 @@ func (d *Document) pageContent(page Dict) ([]byte, []string) {
 		data, err := d.streamBytes(page["Contents"])
 		if err != nil {
 			return []byte{}, append(skipped, err.Error())
+		}
+		if ref, ok := page["Contents"].asRef(); ok {
+			d.releasePageContent(ref)
 		}
 		return data, skipped
 	}
@@ -828,7 +852,29 @@ func (d *Document) pageContent(page Dict) ([]byte, []string) {
 			continue
 		}
 		buf.Write(data)
+		if ref, ok := c.asRef(); ok {
+			d.releasePageContent(ref)
+		}
 		buf.WriteByte('\n')
 	}
 	return buf.Bytes(), skipped
+}
+
+// Content streams can be read again from xref after the page is processed.
+func (d *Document) releasePageContent(ref Ref) {
+	_, ok := d.xref[ref.Num]
+	if !ok {
+		return
+	}
+
+	obj, ok := d.objs[ref.Num]
+	if !ok {
+		return
+	}
+	stream, ok := obj.asStream()
+	if !ok {
+		return
+	}
+	d.cachedStreamBytes -= len(stream.Data)
+	delete(d.objs, ref.Num)
 }

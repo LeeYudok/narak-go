@@ -18,7 +18,7 @@ import (
 // it runs before the blank check, so a document that has only pictures is not
 // blank. prepare receives the staged Markdown path and returns the path of the
 // primary output in the same staging directory.
-func ConvertFileWithOutput(path, outDir string, attach func(string) error, prepare func(string) (string, error)) (Report, error) {
+func ConvertFileWithOutput(path, outDir string, pdfImages bool, attach func(string) error, prepare func(string) (string, error)) (Report, error) {
 	r, err := Probe(path)
 	rep := Report{Format: r.Format, ExtMismatch: r.ExtMismatch}
 	if r.ExtMismatch {
@@ -35,7 +35,7 @@ func ConvertFileWithOutput(path, outDir string, attach func(string) error, prepa
 	}
 	defer os.RemoveAll(stage)
 
-	if err := convertAs(path, stage, r.Format, &rep); err != nil {
+	if err := convertAs(path, stage, r.Format, pdfImages, &rep); err != nil {
 		return rep, err
 	}
 	mdPath := docir.MarkdownOutPath(path, stage)
@@ -51,7 +51,7 @@ func ConvertFileWithOutput(path, outDir string, attach func(string) error, prepa
 	if err != nil {
 		return rep, err
 	}
-	if filepath.Dir(primary) != stage {
+	if filepath.Dir(primary) != filepath.Clean(stage) {
 		return rep, fmt.Errorf("primary output must be in the staging directory")
 	}
 	final := filepath.Join(destination, filepath.Base(primary))

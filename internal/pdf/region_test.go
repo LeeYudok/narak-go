@@ -20,7 +20,7 @@ func boldAt(text string, x, y, size float64) TextRun {
 
 // drawn 은 콘텐츠 스트림 하나로 된 쪽을 읽는다.
 func drawn(content string, extra Dict) pageText {
-	page := Dict{"Contents": &Stream{Data: []byte(content)}}
+	page := Dict{"Contents": streamObject(&Stream{Data: []byte(content)})}
 	for k, v := range extra {
 		page[k] = v
 	}
@@ -231,27 +231,27 @@ func TestPAE_PDF_NotATable_Spec(t *testing.T) {
 // 쪽의 보이는 자리 밖에 남은 글은 뽑지 않는다.
 func TestPAE_PDF_HiddenOutsidePage_Spec(t *testing.T) {
 	content := show("inside", 100, 100) + show("outside", 700, 100) + show("below", 100, -50)
-	box := func(v ...float64) []interface{} {
-		out := make([]interface{}, len(v))
+	box := func(v ...float64) []object {
+		out := make([]object, len(v))
 		for i := range v {
-			out[i] = v[i]
+			out[i] = numberObject(v[i])
 		}
 		return out
 	}
 	cyclic := Dict{}
-	cyclic["Parent"] = cyclic
+	cyclic["Parent"] = dictObject(cyclic)
 	cases := []struct {
 		name  string
 		extra Dict
 		want  string
 	}{
-		{"media box", Dict{"MediaBox": box(0, 0, 600, 800)}, "inside"},
-		{"crop box wins", Dict{"MediaBox": box(0, -100, 900, 800), "CropBox": box(0, 0, 600, 800)}, "inside"},
-		{"inherited", Dict{"Parent": Dict{"Parent": Dict{"MediaBox": box(0, 0, 600, 800)}}}, "inside"},
-		{"corners in reverse", Dict{"MediaBox": box(600, 800, 0, 0)}, "inside"},
+		{"media box", Dict{"MediaBox": arrayObject(box(0, 0, 600, 800))}, "inside"},
+		{"crop box wins", Dict{"MediaBox": arrayObject(box(0, -100, 900, 800)), "CropBox": arrayObject(box(0, 0, 600, 800))}, "inside"},
+		{"inherited", Dict{"Parent": dictObject(Dict{"Parent": dictObject(Dict{"MediaBox": arrayObject(box(0, 0, 600, 800))})})}, "inside"},
+		{"corners in reverse", Dict{"MediaBox": arrayObject(box(600, 800, 0, 0))}, "inside"},
 		{"no box", Dict{}, "inside|outside|below"},
-		{"empty box", Dict{"MediaBox": box(0, 0, 0, 0)}, "inside|outside|below"},
-		{"parent cycle", Dict{"Parent": cyclic}, "inside|outside|below"},
+		{"empty box", Dict{"MediaBox": arrayObject(box(0, 0, 0, 0))}, "inside|outside|below"},
+		{"parent cycle", Dict{"Parent": dictObject(cyclic)}, "inside|outside|below"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) { wantText(t, runText(drawn(content, tc.extra).runs), tc.want) })
@@ -260,10 +260,10 @@ func TestPAE_PDF_HiddenOutsidePage_Spec(t *testing.T) {
 
 // 쪽 트리가 순환해도 쪽을 한 번씩만 읽는다.
 func TestPAE_PDF_PageTreeCycle_Spec(t *testing.T) {
-	root := Dict{"Type": Name("Pages")}
-	page := Dict{"Type": Name("Page")}
-	d := &Document{objs: map[uint64]interface{}{1: root, 2: page}}
-	root["Kids"] = []interface{}{Ref{Num: 1}, Ref{Num: 2}, Ref{Num: 1}}
+	root := Dict{"Type": nameObject("Pages")}
+	page := Dict{"Type": nameObject("Page")}
+	d := &Document{objs: map[uint64]object{1: dictObject(root), 2: dictObject(page)}}
+	root["Kids"] = arrayObject([]object{refObject(Ref{Num: 1}), refObject(Ref{Num: 2}), refObject(Ref{Num: 1})})
 	var pages []Dict
 	if err := d.collectPages(root, &pages, map[uint64]bool{}); err != nil || len(pages) != 1 {
 		t.Fatalf("pages = %d, err = %v", len(pages), err)

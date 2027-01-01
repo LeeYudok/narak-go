@@ -109,14 +109,14 @@ func (d *Document) numbers(dict Dict, key string) []float64 {
 	if err != nil {
 		return []float64{}
 	}
-	if f, ok := o.(float64); ok {
+	if f, ok := o.asNumber(); ok {
 		return []float64{f}
 	}
 	arr, _ := d.array(dict[key])
 	out := make([]float64, len(arr))
 	for i := range arr {
 		if o, err := d.resolveRef(arr[i]); err == nil {
-			if f, ok := o.(float64); ok {
+			if f, ok := o.asNumber(); ok {
 				out[i] = f
 			}
 		}
@@ -208,11 +208,11 @@ func (d *Document) readEncoding(fi *fontInfo, dict Dict, subtype string) {
 	code := 0
 	diffs, _ := d.array(enc["Differences"])
 	for _, v := range diffs {
-		if f, ok := v.(float64); ok {
+		if f, ok := v.asNumber(); ok {
 			code = int(f)
 			continue
 		}
-		name, ok := v.(Name)
+		name, ok := v.asName()
 		if ok && code >= 0 && code < len(fi.encoding) {
 			fi.encoding[code] = glyphText(string(name))
 		}

@@ -32,9 +32,9 @@ func TestDecodeFlateLimit(t *testing.T) {
 // Damaged DecodeParms must fail instead of panicking in make.
 func TestPredictorRejectsHugeRows(t *testing.T) {
 	for _, parms := range []Dict{
-		{"Columns": float64(1 << 50)},
-		{"Columns": float64(1 << 20), "Colors": float64(1 << 40)},
-		{"BitsPerComponent": float64(1 << 60)},
+		{"Columns": numberObject(float64(1 << 50))},
+		{"Columns": numberObject(float64(1 << 20)), "Colors": numberObject(float64(1 << 40))},
+		{"BitsPerComponent": numberObject(float64(1 << 60))},
 	} {
 		if _, err := applyPredictor([]byte{0, 1, 2}, parms); err == nil {
 			t.Errorf("%v: no error", parms)
@@ -71,7 +71,7 @@ func TestPAE_PDF_UnreadableContentWarns_Spec(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = writeMarkdown(f, doc, out, "a.pdf", &rep)
+		err = writeMarkdown(f, doc, out, "a.pdf", true, &rep)
 		f.Close()
 		if err != nil {
 			t.Fatal(err)

@@ -15,7 +15,7 @@ type Ref struct{ Num, Gen uint64 }
 type Name string
 
 // Dict 는 사전 객체다.
-type Dict map[string]interface{}
+type Dict map[string]object
 
 // Stream 은 스트림 객체다. Codec 은 Data 가 아직 이미지 코덱으로 인코딩돼
 // 있을 때 그 확장자다("jpg": DCTDecode). 빈 값이면 Data 는 완전히 디코딩됐다.
@@ -248,10 +248,10 @@ func (l *lexer) parseNumber() (float64, error) {
 }
 
 // parseNumberOrRef 는 숫자 또는 객체 참조(num gen R)를 반환한다.
-func (l *lexer) parseNumberOrRef() (interface{}, error) {
+func (l *lexer) parseNumberOrRef() (object, error) {
 	a, err := l.parseNumber()
 	if err != nil {
-		return nil, err
+		return object{}, err
 	}
 	save := l.i
 	l.skipWS()
@@ -260,16 +260,16 @@ func (l *lexer) parseNumberOrRef() (interface{}, error) {
 		l.skipWS()
 		if l.peekToken() == "R" {
 			l.readToken() // "R"
-			return Ref{Num: uint64(a), Gen: uint64(n)}, nil
+			return refObject(Ref{Num: uint64(a), Gen: uint64(n)}), nil
 		}
 	}
 	l.i = save
-	return a, nil
+	return numberObject(a), nil
 }
 
-func (l *lexer) parseArray() ([]interface{}, error) {
+func (l *lexer) parseArray() ([]object, error) {
 	l.i++
-	arr := []interface{}{}
+	arr := []object{}
 	for {
 		l.skipWS()
 		if l.i >= len(l.b) {
@@ -283,7 +283,7 @@ func (l *lexer) parseArray() ([]interface{}, error) {
 		if err != nil {
 			return nil, err
 		}
-		if v != nil {
+		if v.kind != objNull {
 			arr = append(arr, v)
 		}
 	}
@@ -316,61 +316,58 @@ func (l *lexer) parseDict() (Dict, error) {
 	}
 }
 
-func (l *lexer) parseValue() (interface{}, error) {
+func (l *lexer) parseValue() (object, error) {
 	l.skipWS()
 	if l.i >= len(l.b) {
-		return nil, io.EOF
+		return object{}, io.EOF
 	}
 	c := l.b[l.i]
 	switch {
 	case c == '/':
-		return l.parseName()
+		v, err := l.parseName()
+		return nameObject(v), err
 	case c == '(':
-		return l.parseLiteralString()
+		v, err := l.parseLiteralString()
+		return stringObject(v), err
 	case c == '<':
 		if l.i+1 < len(l.b) && l.b[l.i+1] == '<' {
-			return l.parseDict()
+			v, err := l.parseDict()
+			return dictObject(v), err
 		}
-		return l.parseHexString()
+		v, err := l.parseHexString()
+		return stringObject(v), err
 	case c == '[':
-		return l.parseArray()
+		v, err := l.parseArray()
+		return arrayObject(v), err
 	case c == 't' || c == 'f':
 		tok := l.readToken()
 		switch tok {
 		case "true":
-			return true, nil
+			return boolObject(true), nil
 		case "false":
-			return false, nil
+			return boolObject(false), nil
 		}
-		return nil, fmt.Errorf("pdf: 잘못된 토큰 %q", tok)
+		return object{}, fmt.Errorf("pdf: 잘못된 토큰 %q", tok)
 	case c == 'n':
 		if l.readToken() == "null" {
-			return nil, nil
+			return object{}, nil
 		}
-		return nil, errors.New("pdf: null 아님")
+		return object{}, errors.New("pdf: null 아님")
 	case c == '-' || c == '+' || c == '.' || (c >= '0' && c <= '9'):
 		return l.parseNumberOrRef()
 	}
-	return nil, fmt.Errorf("pdf: 예상치 못한 문자 %q at %d", c, l.i)
+	return object{}, fmt.Errorf("pdf: 예상치 못한 문자 %q at %d", c, l.i)
 }
 
 // resolveDict 는 값이 참조면 실제 Dict 를 로드해 반환한다.
-func resolveDict(d *Document, v interface{}) (Dict, error) {
-	switch t := v.(type) {
-	case Dict:
-		return t, nil
-	case Ref:
-		obj, err := d.loadObject(t.Num)
-		if err != nil {
-			return nil, err
-		}
-		dd, ok := obj.(Dict)
-		if !ok {
-			return nil, fmt.Errorf("pdf: %v 은(는) Dict 가 아님", t)
-		}
-		return dd, nil
-	case nil:
-		return nil, errors.New("pdf: Dict 없음")
+func resolveDict(d *Document, v object) (Dict, error) {
+	o, err := d.resolveRef(v)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("pdf: Dict 변환 불가 %T", v)
+	dd, ok := o.asDict()
+	if !ok {
+		return nil, fmt.Errorf("pdf: Dict가 아닌 객체 종류 %d", o.kind)
+	}
+	return dd, nil
 }

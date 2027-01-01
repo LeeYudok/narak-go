@@ -480,16 +480,26 @@ func (a area) holds(r TextRun) bool {
 	return r.table == "" && x > a.left && x < a.right && y > a.bottom && y < a.top
 }
 
-// split 은 자리 안의 런과 밖의 런을 나눈다.
-func (a area) split(runs []TextRun) (in, out []TextRun) {
+// inside 는 후보를 검사할 때 영역 밖의 글을 복사하지 않는다.
+func (a area) inside(runs, buf []TextRun) []TextRun {
+	in := buf[:0]
 	for _, r := range runs {
 		if a.holds(r) {
 			in = append(in, r)
-		} else {
+		}
+	}
+	return in
+}
+
+// outside 는 표로 확정한 뒤에만 나머지 글을 모은다.
+func (a area) outside(runs []TextRun) []TextRun {
+	out := make([]TextRun, 0, len(runs))
+	for _, r := range runs {
+		if !a.holds(r) {
 			out = append(out, r)
 		}
 	}
-	return in, out
+	return out
 }
 
 // withinAny 는 자리가 areas 가운데 하나의 안에 있는지 본다.
@@ -539,11 +549,15 @@ const maxOpenRows = 200
 func placeGrids(runs []TextRun, rules pageRules, open int) []TextRun {
 	for _, g := range findGrids(rules) {
 		place := area{g.xs[0], g.ys[len(g.ys)-1], g.xs[len(g.xs)-1], g.ys[0]}
-		in, rest := place.split(runs)
+		in := place.inside(runs, nil)
+		if len(in) == 0 {
+			continue
+		}
 		cells, ok := g.table(in, open > 1)
 		if !ok || isChart(in) {
 			continue
 		}
+		rest := place.outside(runs)
 		// 빈 열을 뺀 표는 격자의 열과 맞지 않아 넓히지 않는다.
 		for n := 0; n < open && len(cells[0]) == len(g.xs)-1; n++ {
 			row, left, y := g.openRow(rest, area{place.left, place.top, place.right, place.top + openRowHeight})
@@ -566,8 +580,17 @@ func placeGrids(runs []TextRun, rules pageRules, open int) []TextRun {
 
 // isChart 는 격자 안의 글이 눈금선을 그은 그래프의 글인지 본다.
 func isChart(runs []TextRun) bool {
-	upright, _ := splitTurned(runs)
-	lines := buildLines(upright)
+	return chartInLines(runs, buildLines(runs))
+}
+
+func chartInLines(runs []TextRun, lines []textLine) bool {
+	for _, r := range runs {
+		if r.turn != 0 {
+			upright, _ := splitTurned(runs)
+			lines = buildLines(upright)
+			break
+		}
+	}
 	rows := make([]lineCells, len(lines))
 	for i, ln := range lines {
 		rows[i] = splitCells(ln)
@@ -580,7 +603,7 @@ const openRowHeight = 24.0
 // openRow 는 strip 안에서 표에 가장 가까운 줄이 열마다 하나씩 놓였으면 그 칸과,
 // 줄을 뺀 나머지 런, 줄의 바깥쪽 높이를 돌려준다. 아니면 칸이 비어 있다.
 func (g *grid) openRow(runs []TextRun, strip area) ([]string, []TextRun, float64) {
-	in, _ := strip.split(runs)
+	in := strip.inside(runs, nil)
 	lines := buildLines(in)
 	cols := len(g.xs) - 1
 	if len(lines) == 0 || cols < 3 {
@@ -613,7 +636,7 @@ func (g *grid) openRow(runs []TextRun, strip area) ([]string, []TextRun, float64
 	} else {
 		strip.bottom = edge
 	}
-	_, rest := strip.split(runs)
+	rest := strip.outside(runs)
 	return row, rest, edge
 }
 
@@ -625,6 +648,7 @@ func placeBanded(runs []TextRun, lines []ruleLine) []TextRun {
 		return runs
 	}
 	used := make([]bool, len(lines))
+	var in []TextRun
 	var charts []area // 그래프의 눈금선이 놓인 자리
 	for i, bottom := range lines {
 		if used[i] || bottom.to-bottom.from < minBandWidth {
@@ -636,6 +660,15 @@ func placeBanded(runs []TextRun, lines []ruleLine) []TextRun {
 				same = append(same, j)
 			}
 		}
+		if len(same) < 2 {
+			continue
+		}
+		// 가장 넓은 후보에 글이 없으면 더 좁은 후보에도 없다.
+		span := area{bottom.from - ruleSnap, bottom.at, bottom.to + ruleSnap, lines[same[len(same)-1]].at}
+		in = span.inside(runs, in)
+		if len(in) == 0 {
+			continue
+		}
 		same = same[:stackedTable(runs, lines, same)]
 		// 같은 폭의 표가 위아래로 있을 수 있어 넓은 묶음부터 좁혀 본다. 좁힐 때 열이 더
 		// 나오면 서로 다른 표가 묶였던 것이다.
@@ -644,15 +677,21 @@ func placeBanded(runs []TextRun, lines []ruleLine) []TextRun {
 		last := 0
 		for end := len(same) - 1; end >= 1; end-- {
 			try := area{bottom.from - ruleSnap, bottom.at, bottom.to + ruleSnap, lines[same[end]].at}
-			in, rest := try.split(runs)
-			if isChart(in) {
+			// 위쪽 경계를 내리면서 앞서 모은 글 중 새 경계 안의 글만 남긴다.
+			in = try.inside(in, in)
+			if len(in) == 0 {
+				break
+			}
+			text := buildLines(in)
+			if chartInLines(in, text) {
 				charts = append(charts, try)
+				break
 			}
 			if try.withinAny(charts) {
 				continue
 			}
-			cells := bandedCells(buildLines(in))
-			if len(cells) == 0 || cutsText(in, rest) || try.hasTable(rest) {
+			cells := bandedCells(text)
+			if len(cells) == 0 || try.hasTable(runs) || try.cutsText(in, runs) {
 				continue
 			}
 			if len(best) == 0 || len(cells[0]) > len(best[0]) && isDense(cells) {
@@ -665,7 +704,7 @@ func placeBanded(runs []TextRun, lines []ruleLine) []TextRun {
 		for _, k := range same[:last+1] {
 			used[k] = true
 		}
-		_, rest := place.split(runs)
+		rest := place.outside(runs)
 		runs = append(rest, place.tableRun(best))
 	}
 	return runs
@@ -674,10 +713,11 @@ func placeBanded(runs []TextRun, lines []ruleLine) []TextRun {
 // stackedTable 은 아래부터 차례로 둔 가로선 가운데 맨 아래 표에 속한 선의 수다. 값이 있는
 // 줄 아래에 값이 없는 줄이 선 사이에 놓이면 그 줄은 아래 표의 머리글이다.
 func stackedTable(runs []TextRun, lines []ruleLine, same []int) int {
+	var in []TextRun
 	below := false // 아래에 값이 있는 구역이 있다.
 	for k := 1; k < len(same); k++ {
 		low, high := lines[same[k-1]], lines[same[k]]
-		in, _ := area{low.from - ruleSnap, low.at, low.to + ruleSnap, high.at}.split(runs)
+		in = area{low.from - ruleSnap, low.at, low.to + ruleSnap, high.at}.inside(runs, in)
 		cells, values := 0, 0
 		for _, ln := range buildLines(in) {
 			row := splitCellsAt(ln, narrowGap)
@@ -713,8 +753,11 @@ func isDense(rows [][]string) bool {
 }
 
 // cutsText 는 자리의 안과 밖에 이어진 글이 있는지 본다. 표 사이에 낀 문장이다.
-func cutsText(in, out []TextRun) bool {
-	for _, a := range out {
+func (place area) cutsText(in, runs []TextRun) bool {
+	for _, a := range runs {
+		if place.holds(a) {
+			continue
+		}
 		for _, b := range in {
 			if math.Abs(a.Y-b.Y) > 1 {
 				continue

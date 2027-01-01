@@ -91,3 +91,115 @@ ET`)
 		t.Fatalf("text runs = %+v, want %+v", m.runs, want)
 	}
 }
+
+func BenchmarkRepeatedGlyphs(b *testing.B) {
+	runs := make([]TextRun, 10000)
+	for i := range runs {
+		runs[i] = TextRun{Text: "0", X: float64(i%100) * 8, Y: float64(i/100) * 12, Size: 10}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if len(dedupeFakeBoldRuns(runs)) != len(runs) {
+			b.Fatal("lost glyphs")
+		}
+	}
+}
+
+func TestPAE_PDF_FakeBoldAcrossBands_Spec(t *testing.T) {
+	runs := []TextRun{
+		{Text: "A", X: 10, Y: -1, Size: 10},
+		{Text: "A", X: 10, Y: 1, Size: 10},
+		{Text: "A", X: 10, Y: 11, Size: 10},
+		{Text: "A", X: 10, Y: 9, Size: 10},
+		{Text: "A", X: 40, Y: 9, Size: 10},
+		{Text: "B", X: 10, Y: 9, Size: 10},
+	}
+	want := []TextRun{runs[0], runs[2], runs[4], runs[5]}
+	if got := dedupeFakeBoldRuns(runs); !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestPAE_PDF_AdjacentScripts_Spec(t *testing.T) {
+	// Moving consecutive scripts must not duplicate a glyph, leave an empty
+	// line or overwrite the first run on the following line.
+	for _, tc := range []struct {
+		name string
+		y    float64
+		keep bool
+		want string
+	}{
+		{"subscripts", 96, false, "H12/O"},
+		{"superscripts", 104, false, "H12/O"},
+		{"partial line", 96, true, "H12/X/O"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := []TextRun{at("O", 0, 80, 10), at("H", 0, 100, 10), at("1", 5, tc.y, 4), at("2", 7, tc.y, 4)}
+			if tc.keep {
+				runs = append(runs, at("X", 60, tc.y, 4))
+			}
+			original := slices.Clone(runs)
+			var rows []string
+			for _, ln := range buildLines(runs) {
+				var row strings.Builder
+				for _, r := range ln.chunks {
+					row.WriteString(r.Text)
+				}
+				rows = append(rows, row.String())
+			}
+			if got := strings.Join(rows, "/"); got != tc.want {
+				t.Fatalf("lines = %q, want %q", got, tc.want)
+			}
+			if !slices.Equal(runs, original) {
+				t.Fatal("buildLines changed its input")
+			}
+		})
+	}
+}
+
+func BenchmarkPDFContentOperands(b *testing.B) {
+	data := []byte(strings.Repeat("1 0 0 1 40 100 Tm 10 20 Td 2 Tw ", 1000))
+	b.ReportAllocs()
+	for b.Loop() {
+		var m contentMachine
+		m.process(data)
+	}
+}
+
+func BenchmarkPDFTextLines(b *testing.B) {
+	var runs []TextRun
+	for row := range 60 {
+		for col := range 40 {
+			runs = append(runs, at("A", float64(col*5), float64(800-row*12), 10))
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := len(buildLines(runs)); got != 60 {
+			b.Fatalf("got %d lines", got)
+		}
+	}
+}
+
+func TestPAE_PDF_TextArrayOperands_Spec(t *testing.T) {
+	// Only the last array belongs to TJ. Ignore non-text operands within it.
+	var m contentMachine
+	m.ctm = quarterTurns[0]
+	m.process([]byte("BT /F1 10 Tf [(discard)] [(A) /Name false null [1] -200 <42>] TJ TJ (C) Tj ET"))
+	var chars []string
+	for _, r := range m.runs {
+		chars = append(chars, r.Text)
+	}
+	if strings.Join(chars, "") != "ABC" || len(m.runs) != 3 || m.runs[1].X != 7 {
+		t.Fatalf("unexpected text or TJ spacing: %+v", m.runs)
+	}
+}
+
+func BenchmarkPDFTextArrays(b *testing.B) {
+	data := []byte(strings.Repeat("[(A) -200 (B) 100 (C)] TJ ", 400))
+	b.ReportAllocs()
+	for b.Loop() {
+		m := contentMachine{ctm: quarterTurns[0]}
+		m.process(data)
+	}
+}

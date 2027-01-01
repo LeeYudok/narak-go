@@ -44,8 +44,9 @@ func ConvertFile(path, outDir string) error {
 // detected as, whether the file extension disagrees with it, and every part
 // of the document the converter had to skip.
 type Report struct {
-	Format      detect.Format
-	ExtMismatch bool
+	Format           detect.Format
+	PDFImagesOmitted bool
+	ExtMismatch      bool
 	// Warnings holds one short English line per skipped item, prefixed by
 	// the package that skipped it ("detect: ...", "pdf: ...", "hwp: ...").
 	// A conversion with warnings still succeeded.
@@ -57,7 +58,7 @@ type Report struct {
 // Report is still filled as far as the conversion got (the detected format,
 // at least, once the file could be read).
 func ConvertFileReport(path, outDir string) (Report, error) {
-	return ConvertFileWithOutput(path, outDir, nil, func(mdPath string) (string, error) {
+	return ConvertFileWithOutput(path, outDir, true, nil, func(mdPath string) (string, error) {
 		return mdPath, nil
 	})
 }
@@ -77,7 +78,7 @@ func Probe(path string) (detect.Result, error) {
 
 // convertAs writes the Markdown for path, parsed as format f. Warnings from
 // the format converters that report them are appended to rep.
-func convertAs(path, outDir string, f detect.Format, rep *Report) error {
+func convertAs(path, outDir string, f detect.Format, pdfImages bool, rep *Report) error {
 	switch f {
 	case detect.FormatXLS, detect.FormatXLSX:
 		return convertSheetFile(path, outDir, f, rep)
@@ -104,7 +105,8 @@ func convertAs(path, outDir string, f detect.Format, rep *Report) error {
 	case detect.FormatODT:
 		return odf.ConvertText(path, outDir)
 	case detect.FormatPDF:
-		pr, err := pdf.ConvertFileReport(path, outDir)
+		pr, err := pdf.ConvertFileWithImages(path, outDir, pdfImages)
+		rep.PDFImagesOmitted = pr.ImagesOmitted
 		rep.Warnings = append(rep.Warnings, pr.Warnings...)
 		return err
 	case detect.FormatRTF:

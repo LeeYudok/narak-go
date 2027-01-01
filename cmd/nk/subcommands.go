@@ -439,7 +439,7 @@ func convertArchive(full, logPath, rel string, opts convertOpts) error {
 // convertFile converts one document and runs the -i, -m, -manifest and -F
 // steps on it. It returns the converter's report and the final output path.
 func convertFile(full, rel string, opts convertOpts) (markdown.Report, string, error) {
-	rep, err := markdown.ConvertFileWithOutput(full, opts.outDir, func(mdPath string) error {
+	rep, err := markdown.ConvertFileWithOutput(full, opts.outDir, opts.images, func(mdPath string) error {
 		return attachContent(mdPath, full, opts)
 	}, func(mdPath string) (string, error) {
 		if err := prepareOutput(mdPath, full, rel, opts); err != nil {
@@ -449,7 +449,9 @@ func convertFile(full, rel string, opts convertOpts) (markdown.Report, string, e
 	})
 	if err != nil {
 		if !opts.images && errors.Is(err, markdown.ErrEmptyOutput) {
-			if n := countImages(full); n > 0 {
+			if rep.PDFImagesOmitted {
+				err = fmt.Errorf("%w (스캔 PDF의 그림은 -i 로 추출하거나 OCR을 설정하세요)", err)
+			} else if n := countImages(full); n > 0 {
 				err = fmt.Errorf("%w (글 없이 그림만 %d개 있습니다. -i 로 추출하세요)", err, n)
 			}
 		}

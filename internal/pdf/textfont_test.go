@@ -9,8 +9,8 @@ import (
 func showText(font Dict, encoded string) pageText {
 	d := &Document{fonts: map[uint64]*fontInfo{}}
 	return d.pageRuns(Dict{
-		"Resources": Dict{"Font": Dict{"F1": font}},
-		"Contents":  &Stream{Data: []byte("BT /F1 10 Tf 1 0 0 1 100 700 Tm " + encoded + " Tj ET")},
+		"Resources": dictObject(Dict{"Font": dictObject(Dict{"F1": dictObject(font)})}),
+		"Contents":  streamObject(&Stream{Data: []byte("BT /F1 10 Tf 1 0 0 1 100 700 Tm " + encoded + " Tj ET")}),
 	})
 }
 
@@ -27,9 +27,9 @@ func runText(runs []TextRun) string {
 func TestPAE_PDF_FontEncoding_Spec(t *testing.T) {
 	wideCMap := &Stream{Data: []byte(`1 begincodespacerange <0000> <FFFF> endcodespacerange
 3 beginbfchar <00> <AD6C> <01> <BD84> <02> <FFFD> endbfchar`)}
-	differences := func(items ...interface{}) Dict { return Dict{"Differences": items} }
+	differences := func(items ...object) Dict { return Dict{"Differences": arrayObject(items)} }
 	cid := func(encoding string, extra Dict) Dict {
-		font := Dict{"Subtype": Name("Type0"), "Encoding": Name(encoding), "DescendantFonts": []interface{}{extra}}
+		font := Dict{"Subtype": nameObject("Type0"), "Encoding": nameObject(Name(encoding)), "DescendantFonts": arrayObject([]object{dictObject(extra)})}
 		return font
 	}
 	cases := []struct {
@@ -38,16 +38,16 @@ func TestPAE_PDF_FontEncoding_Spec(t *testing.T) {
 		unknown             int
 	}{
 		{"type 3 with a two-byte code space", "<0001>", "구분",
-			Dict{"Subtype": Name("Type3"), "ToUnicode": wideCMap, "Encoding": differences(0.0, Name("HFT1"), Name("HFT2"))}, 0},
+			Dict{"Subtype": nameObject("Type3"), "ToUnicode": streamObject(wideCMap), "Encoding": dictObject(differences(numberObject(0.0), nameObject("HFT1"), nameObject("HFT2")))}, 0},
 		{"replacement character falls back to the glyph name", "<02>", "7",
-			Dict{"Subtype": Name("Type1"), "ToUnicode": wideCMap, "Encoding": differences(2.0, Name("seven.SP"))}, 0},
+			Dict{"Subtype": nameObject("Type1"), "ToUnicode": streamObject(wideCMap), "Encoding": dictObject(differences(numberObject(2.0), nameObject("seven.SP")))}, 0},
 		{"glyph names", "<0102030405060708>", "fifjé가Δ−A",
-			Dict{"Subtype": Name("Type1"), "Encoding": differences(1.0, Name("fi"), Name("f_j"), Name("eacute"), Name("uniAC00"), Name("Delta"), Name("minus"), Name("u0041"), Name("unknown"))}, 1},
-		{"WinAnsi", "<41924293>", "A’B“", Dict{"Subtype": Name("TrueType"), "Encoding": Name("WinAnsiEncoding")}, 0},
-		{"MacRoman", "<418EDE>", "Aéfi", Dict{"Subtype": Name("TrueType"), "Encoding": Name("MacRomanEncoding")}, 0},
-		{"standard encoding", "<41AEB7>", "Afi•", Dict{"Subtype": Name("Type1")}, 0},
+			Dict{"Subtype": nameObject("Type1"), "Encoding": dictObject(differences(numberObject(1.0), nameObject("fi"), nameObject("f_j"), nameObject("eacute"), nameObject("uniAC00"), nameObject("Delta"), nameObject("minus"), nameObject("u0041"), nameObject("unknown")))}, 1},
+		{"WinAnsi", "<41924293>", "A’B“", Dict{"Subtype": nameObject("TrueType"), "Encoding": nameObject("WinAnsiEncoding")}, 0},
+		{"MacRoman", "<418EDE>", "Aéfi", Dict{"Subtype": nameObject("TrueType"), "Encoding": nameObject("MacRomanEncoding")}, 0},
+		{"standard encoding", "<41AEB7>", "Afi•", Dict{"Subtype": nameObject("Type1")}, 0},
 		{"unnamed type 3 glyphs are unknown", "<0506>", "",
-			Dict{"Subtype": Name("Type3"), "Widths": []interface{}{500.0}, "Encoding": differences(5.0, Name("g1"), Name("g2"))}, 2},
+			Dict{"Subtype": nameObject("Type3"), "Widths": arrayObject([]object{numberObject(500.0)}), "Encoding": dictObject(differences(numberObject(5.0), nameObject("g1"), nameObject("g2")))}, 2},
 		{"UCS2 encoding", "<AC000041>", "가A", cid("UniKS-UCS2-H", Dict{}), 0},
 		{"KSC encoding", "<B0A141>", "가A", cid("KSCms-UHC-H", Dict{}), 0},
 		{"identity without ToUnicode", "<00410042>", "\uFFFD\uFFFD", cid("Identity-H", Dict{}), 2},
@@ -67,22 +67,22 @@ func TestPAE_PDF_FontEncoding_Spec(t *testing.T) {
 
 // 글자 폭은 Widths 와 W·DW 를 따른다. 공백 판정이 이 값에 기댄다.
 func TestPAE_PDF_GlyphWidth_Spec(t *testing.T) {
-	composite := func(w ...interface{}) Dict {
-		return Dict{"Subtype": Name("Type0"), "Encoding": Name("UniKS-UCS2-H"), "DescendantFonts": []interface{}{Dict{"DW": 900.0, "W": w}}}
+	composite := func(w ...object) Dict {
+		return Dict{"Subtype": nameObject("Type0"), "Encoding": nameObject("UniKS-UCS2-H"), "DescendantFonts": arrayObject([]object{dictObject(Dict{"DW": numberObject(900.0), "W": arrayObject(w)})})}
 	}
-	identity := composite(1.0, []interface{}{200.0, 300.0}, 5.0, 6.0, 700.0)
-	identity["Encoding"] = Name("Identity-H")
+	identity := composite(numberObject(1.0), arrayObject([]object{numberObject(200.0), numberObject(300.0)}), numberObject(5.0), numberObject(6.0), numberObject(700.0))
+	identity["Encoding"] = nameObject("Identity-H")
 	cases := []struct {
 		name, encoded string
 		font          Dict
 		end           float64
 	}{
-		{"simple widths", "(AB)", Dict{"Subtype": Name("TrueType"), "FirstChar": 65.0, "Widths": []interface{}{700.0, 300.0}}, 110},
-		{"missing width", "(AC)", Dict{"Subtype": Name("TrueType"), "FirstChar": 65.0, "Widths": []interface{}{700.0}, "FontDescriptor": Dict{"MissingWidth": 800.0}}, 115},
+		{"simple widths", "(AB)", Dict{"Subtype": nameObject("TrueType"), "FirstChar": numberObject(65.0), "Widths": arrayObject([]object{numberObject(700.0), numberObject(300.0)})}, 110},
+		{"missing width", "(AC)", Dict{"Subtype": nameObject("TrueType"), "FirstChar": numberObject(65.0), "Widths": arrayObject([]object{numberObject(700.0)}), "FontDescriptor": dictObject(Dict{"MissingWidth": numberObject(800.0)})}, 115},
 		{"identity widths", "<0001000200060007>", identity, 121},
 		{"default width", "<AC00>", composite(), 109},
-		{"type 3 matrix", "(A)", Dict{"Subtype": Name("Type3"), "Encoding": Dict{"Differences": []interface{}{65.0, Name("A")}},
-			"FirstChar": 65.0, "Widths": []interface{}{50.0}, "FontMatrix": []interface{}{0.01, 0.0, 0.0, 0.01, 0.0, 0.0}, "FontBBox": []interface{}{0.0, 0.0, 50.0, 80.0}}, 105},
+		{"type 3 matrix", "(A)", Dict{"Subtype": nameObject("Type3"), "Encoding": dictObject(Dict{"Differences": arrayObject([]object{numberObject(65.0), nameObject("A")})}),
+			"FirstChar": numberObject(65.0), "Widths": arrayObject([]object{numberObject(50.0)}), "FontMatrix": arrayObject([]object{numberObject(0.01), numberObject(0.0), numberObject(0.0), numberObject(0.01), numberObject(0.0), numberObject(0.0)}), "FontBBox": arrayObject([]object{numberObject(0.0), numberObject(0.0), numberObject(50.0), numberObject(80.0)})}, 105},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,15 +107,11 @@ func TestPAE_PDF_UndecodedTextWarns_Spec(t *testing.T) {
 
 // 쪽의 글은 Form XObject 안에도 있다. 자기를 다시 부르는 폼은 멈춰야 한다.
 func TestPAE_PDF_FormText_Spec(t *testing.T) {
-	form := &Stream{Dict: Dict{"Subtype": Name("Form"), "Matrix": []interface{}{1.0, 0.0, 0.0, 1.0, 50.0, 0.0}},
+	form := &Stream{Dict: Dict{"Subtype": nameObject("Form"), "Matrix": arrayObject([]object{numberObject(1.0), numberObject(0.0), numberObject(0.0), numberObject(1.0), numberObject(50.0), numberObject(0.0)})},
 		Data: []byte("BT /F1 10 Tf 1 0 0 1 0 100 Tm (in) Tj ET /X1 Do")}
 	page := Dict{
-		"Resources": Dict{"XObject": Dict{"X0": form, "X1": form}},
-		"Contents": []interface{}{
-			&Stream{Data: []byte("q BT /F1 10 Tf 1 0 0 1 10 200 Tm (out) T")},
-			&Stream{Data: []byte("j ET Q ) /X0 Do")},
-			&Stream{Data: []byte("(out) Tj")},
-		},
+		"Resources": dictObject(Dict{"XObject": dictObject(Dict{"X0": streamObject(form), "X1": streamObject(form)})}),
+		"Contents":  arrayObject([]object{streamObject(&Stream{Data: []byte("q BT /F1 10 Tf 1 0 0 1 10 200 Tm (out) T")}), streamObject(&Stream{Data: []byte("j ET Q ) /X0 Do")}), streamObject(&Stream{Data: []byte("(out) Tj")})}),
 	}
 	runs := (&Document{}).pageRuns(page).runs
 	if len(runs) < 1 || runs[0].Text != "in" || runs[0].X != 50 {
@@ -125,9 +121,9 @@ func TestPAE_PDF_FormText_Spec(t *testing.T) {
 
 // 옆으로 누운 쪽은 글을 바로 세워 읽는다.
 func TestPAE_PDF_RotatedPage_Spec(t *testing.T) {
-	page := Dict{"Contents": &Stream{Data: []byte(`BT /F1 10 Tf
+	page := Dict{"Contents": streamObject(&Stream{Data: []byte(`BT /F1 10 Tf
 0 1 -1 0 100 50 Tm (first) Tj
-0 1 -1 0 120 50 Tm (second) Tj ET`)}}
+0 1 -1 0 120 50 Tm (second) Tj ET`)})}
 	lines := buildLines((&Document{}).pageRuns(page).runs)
 	if len(lines) != 2 || lines[0].chunks[0].Text != "first" || lines[1].chunks[0].Text != "second" {
 		t.Fatalf("lines = %+v", lines)

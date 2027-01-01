@@ -194,8 +194,21 @@ func TestRunConvert_RewriteScannedPDF(t *testing.T) {
 	if err := os.WriteFile(src, data.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// OCR without -i must still read the scan, leaving only the transcript.
+	out := t.TempDir()
+	if err := runConvert([]string{"-o", out, "-ocr-url", server.URL, "-ocr-model", "vision", src}); err != nil {
+		t.Fatal(err)
+	}
+	files, err := os.ReadDir(out)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("OCR files: %v, %v", files, err)
+	}
+	md, err := os.ReadFile(filepath.Join(out, "scan.pdf.md"))
+	if err != nil || !strings.Contains(string(md), transcript) || !strings.Contains(string(md), "<!-- Page 1 -->") || strings.Contains(string(md), "![") {
+		t.Fatalf("OCR without -i: %s, %v", md, err)
+	}
 	dst := filepath.Join(dir, "out.md")
-	err := runConvert([]string{"-t", dst, "-rewrite", "report", "-llm-url", server.URL, "-llm-model", "writer", "-ocr-model", "vision", src})
+	err = runConvert([]string{"-t", dst, "-rewrite", "report", "-llm-url", server.URL, "-llm-model", "writer", "-ocr-model", "vision", src})
 	if err != nil {
 		t.Fatal(err)
 	}

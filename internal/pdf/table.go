@@ -361,19 +361,28 @@ func buildLines(runs []TextRun) []textLine {
 		return sorted[i].X < sorted[j].X
 	})
 	lines := make([]textLine, 0, len(sorted))
-	for _, r := range sorted {
+	// 같은 줄의 글자가 연속하면 정렬한 배열을 공유한다.
+	// 첨자를 덧붙일 때 다음 줄을 덮지 않도록 용량도 줄 끝에 맞춘다.
+	start := -1
+	for j, r := range sorted {
 		// 위에서 아래로 정렬했으므로 가까운 줄은 뒤쪽에 있다.
 		placed := false
 		for i := len(lines) - 1; i >= 0 && lines[i].y-r.Y <= 6; i-- {
 			if math.Abs(lines[i].y-r.Y) <= lineTol(lines[i].size) {
-				lines[i].chunks = append(lines[i].chunks, r)
+				if start >= 0 && i == len(lines)-1 && start+len(lines[i].chunks) == j {
+					lines[i].chunks = sorted[start : j+1 : j+1]
+				} else {
+					lines[i].chunks = append(lines[i].chunks, r)
+					start = -1
+				}
 				lines[i].size = math.Max(lines[i].size, r.Size)
 				placed = true
 				break
 			}
 		}
 		if !placed {
-			lines = append(lines, textLine{y: r.Y, size: r.Size, chunks: []TextRun{r}})
+			lines = append(lines, textLine{y: r.Y, size: r.Size, chunks: sorted[j : j+1 : j+1]})
+			start = j
 		}
 	}
 	lines = attachScripts(lines)
@@ -389,7 +398,9 @@ func attachScripts(lines []textLine) []textLine {
 	out := lines[:0:0]
 	for i, ln := range lines {
 		var rest []TextRun
-		for _, r := range ln.chunks {
+		// 첨자를 옮기는 줄만 남은 구간을 복사한다.
+		keepFrom := 0
+		for j, r := range ln.chunks {
 			host := -1
 			for _, k := range []int{i - 1, i + 1} {
 				if k >= 0 && k < len(lines) && isScriptOf(r, lines[k]) {
@@ -402,11 +413,15 @@ func attachScripts(lines []textLine) []textLine {
 			case host == i+1:
 				lines[host].chunks = append(lines[host].chunks, r)
 			default:
-				rest = append(rest, r)
+				continue
 			}
+			rest = append(rest, ln.chunks[keepFrom:j]...)
+			keepFrom = j + 1
 		}
-		if len(rest) > 0 {
-			ln.chunks = rest
+		if keepFrom > 0 {
+			ln.chunks = append(rest, ln.chunks[keepFrom:]...)
+		}
+		if len(ln.chunks) > 0 {
 			out = append(out, ln)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"narak/internal/hwp"
 	"narak/internal/hwpx"
 	"narak/internal/markdown"
+	"narak/internal/pdf"
 )
 
 // 1x1 PNG
@@ -106,5 +107,51 @@ func TestPAE_NK_ImageOnlyDocument_Spec(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPAE_NK_PDFImageFlag_Spec(t *testing.T) {
+	for _, text := range []string{"", "Section text"} {
+		dir := t.TempDir()
+		src := filepath.Join(dir, "page.pdf")
+		doc := &docir.Document{Sections: []docir.Section{{Blocks: []docir.Block{
+			{Paragraph: &docir.Paragraph{Text: text}},
+			{Image: &docir.Image{Format: "png", Data: imageOnlyPNG, Width: 7200, Height: 7200}},
+		}}}}
+		if err := pdf.WriteFile(src, doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, flag := range []string{"", "-i", "-images"} {
+			out := t.TempDir()
+			args := []string{"-o", out}
+			if flag != "" {
+				args = append(args, flag)
+			}
+			err := runConvert(append(args, src))
+			files, readErr := os.ReadDir(out)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if text == "" && flag == "" {
+				if !errors.Is(err, markdown.ErrEmptyOutput) || !strings.Contains(err.Error(), "-i") || len(files) != 0 {
+					t.Fatalf("scan without -i: %v, %v", err, files)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			md, err := os.ReadFile(filepath.Join(out, "page.pdf.md"))
+			if err != nil || !strings.Contains(string(md), text) {
+				t.Fatalf("text: %s, %v", md, err)
+			}
+			if flag == "" {
+				if len(files) != 1 || strings.Contains(string(md), "![") {
+					t.Fatalf("unexpected images: %v %s", files, md)
+				}
+			} else if _, err := os.Stat(filepath.Join(out, "page_img_1.png")); err != nil || len(files) != 2 || strings.Count(string(md), "](page_img_1.png)") != 1 {
+				t.Fatalf("%s: %v %s %v", flag, files, md, err)
+			}
+		}
 	}
 }
