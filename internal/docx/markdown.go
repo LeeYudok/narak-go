@@ -3,6 +3,8 @@ package docx
 import (
 	"io"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 // WriteMarkdown renders a parsed document to the supplied writer: headers,
@@ -120,7 +122,7 @@ func writeImage(w io.Writer, img *ImageRef) error {
 	if target == "" {
 		target = "image"
 	}
-	_, err := io.WriteString(w, "!["+alt+"]("+target+")\n\n")
+	_, err := io.WriteString(w, "!["+alt+"]("+docir.FileTarget(target)+")\n\n")
 	return err
 }
 

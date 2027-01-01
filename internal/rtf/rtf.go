@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -29,7 +30,18 @@ const (
 type frame struct {
 	kind frameKind
 	url  string // for frameFldrslt: the captured hyperlink target
-	buf  strings.Builder
+	buf  []byte
+	// saved is the formatting to return to when the group closes.
+	saved format
+	// fonts marks the font table, which is read but not shown.
+	fonts bool
+}
+
+// format is the character and paragraph state that an RTF group restores.
+type format struct {
+	codepage int
+	uc       int  // \ucN fallback character count
+	intbl    bool // the paragraph belongs to a table
 }
 
 // ConvertFile extracts Markdown from an .rtf file and writes it to outDir.
@@ -57,9 +69,21 @@ func extract(s string) string {
 	var curRow []string
 	var cellBuf strings.Builder
 
-	codepage := 1252
+	ansiCP := 1252
 	explicitCP := false
-	uc := 1 // \ucN fallback character count
+	cur := format{codepage: ansiCP, uc: 1}
+	fontCP := map[int]int{} // font number to code page
+	fontNum, defaultFont := 0, 0
+	setFont := func(n int) {
+		cur.codepage = ansiCP
+		if cp, ok := fontCP[n]; ok {
+			cur.codepage = cp
+		}
+	}
+	var highSurrogate rune
+	// Most files are pure ASCII. Bytes above it are text in the code page,
+	// unless the whole file is UTF-8.
+	isUTF8 := utf8.ValidString(s)
 	linkURL := ""
 	frames := []frame{}
 
@@ -78,7 +102,7 @@ func extract(s string) string {
 			return
 		}
 		if capF := activeCapture(); capF != nil {
-			capF.buf.WriteString(str)
+			capF.buf = append(capF.buf, str...)
 			return
 		}
 		if inTable {
@@ -93,7 +117,9 @@ func extract(s string) string {
 			return
 		}
 		if capF := activeCapture(); capF != nil {
-			writeRune(&capF.buf, r)
+			var one strings.Builder
+			writeRune(&one, r)
+			capF.buf = append(capF.buf, one.String()...)
 			return
 		}
 		if inTable {
@@ -107,7 +133,11 @@ func extract(s string) string {
 		if len(hexBuf) == 0 {
 			return
 		}
-		decoded := decodeRTFHex(hexBuf, codepage)
+		codepage := cur.codepage
+		if len(hexBuf) == 1 && openPair(hexBuf, codepage) {
+			codepage = 1252 // half a character: writers put single bullets this way
+		}
+		decoded := textenc.DecodeCodePage(hexBuf, codepage)
 		hexBuf = hexBuf[:0]
 		writeStr(decoded)
 	}
@@ -133,9 +163,36 @@ func extract(s string) string {
 		inTable = false
 	}
 
+	// leaveTable ends the table and moves text that turned out not to be a
+	// cell to the body.
+	leaveTable := func() {
+		text := strings.TrimSpace(cellBuf.String())
+		flushTable()
+		body.WriteString(text)
+	}
+	newLine := func() {
+		if inSkip(frames) {
+			return
+		}
+		if inTable && activeCapture() == nil {
+			if cur.intbl || len(curRow) > 0 {
+				if cellBuf.Len() > 0 {
+					cellBuf.WriteByte(' ')
+				}
+				return
+			}
+			leaveTable()
+		}
+		writeStr("\n")
+	}
+
 	i := 0
 	n := len(s)
+	isRTF := strings.HasPrefix(s, `{\rtf`)
 	for i < n {
+		if isRTF && i > 0 && len(frames) == 0 {
+			break // whatever follows the document group is not text
+		}
 		c := s[i]
 		switch {
 		case c == '\\':
@@ -172,9 +229,21 @@ func extract(s string) string {
 					i++
 				}
 			case nc == '{' || nc == '}' || nc == '\\':
+				if nc == '\\' && openPair(hexBuf, cur.codepage) {
+					hexBuf = append(hexBuf, nc)
+					i++
+					break
+				}
 				flushHex()
 				writeChar(rune(nc))
 				i++
+			case nc == '\n' || nc == '\r': // same as \par
+				flushHex()
+				newLine()
+				i++
+				if nc == '\r' && i < n && s[i] == '\n' {
+					i++
+				}
 			case nc == '~':
 				flushHex()
 				writeChar(' ')
@@ -223,47 +292,77 @@ func extract(s string) string {
 				if i < n && s[i] == ' ' {
 					i++
 				}
-				// Track codepage even inside fonttbl/header.
-				if word == "ansicpg" && hasParam && param > 0 {
-					codepage = param
-					explicitCP = true
+				// The header sets encodings even though its text is skipped.
+				switch {
+				case word == "ansicpg" && hasParam && param > 0:
+					ansiCP, explicitCP = param, true
+					cur.codepage = param
 					continue
-				}
-				if word == "fcharset" && hasParam && param == 129 && !explicitCP {
-					codepage = 949
+				case word == "deff" && hasParam:
+					defaultFont = param
+					continue
+				case word == "f" && hasParam:
+					fontNum = param
+					if !inFontTable(frames) {
+						setFont(param)
+					}
+					continue
+				case word == "fcharset" && hasParam && inFontTable(frames):
+					// Charset 0 only says "ANSI", so the document's code page holds.
+					if cp, ok := textenc.CodePageForCharset(param); ok && param != 0 {
+						fontCP[fontNum] = cp
+						if cp == 949 && !explicitCP {
+							ansiCP, cur.codepage = cp, cp
+						}
+					}
+					continue
+				case word == "bin" && hasParam && param > 0:
+					i = min(n, i+param)
 					continue
 				}
 				skip := inSkip(frames)
 				switch word {
 				case "u":
 					if hasParam {
-						r := uint16(int16(param))
-						if !skip {
-							writeChar(rune(r))
+						r := rune(uint16(int16(param)))
+						switch {
+						case skip:
+						case utf16.IsSurrogate(r) && r < 0xDC00:
+							highSurrogate = r
+						case utf16.IsSurrogate(r):
+							writeChar(utf16.DecodeRune(highSurrogate, r))
+							highSurrogate = 0
+						default:
+							writeChar(textenc.SymbolRune(r))
 						}
 					}
-					skipFallback(s, &i, uc)
+					skipFallback(s, &i, cur.uc)
 				case "uc":
-					if hasParam && param > 0 {
-						uc = param
+					if hasParam && param >= 0 {
+						cur.uc = param
 					}
+				case "plain":
+					setFont(defaultFont)
 				case "trowd":
 					if !skip && activeCapture() == nil {
+						if inTable && !cur.intbl && len(curRow) == 0 && strings.TrimSpace(cellBuf.String()) != "" {
+							leaveTable()
+							body.WriteByte('\n')
+						}
+						// Word repeats the row definition right before \row, so
+						// the cells read so far stay.
 						inTable = true
-						curRow = nil
-						cellBuf.Reset()
 					}
 				case "intbl":
 					if !skip && activeCapture() == nil {
+						cur.intbl = true
+						if !inTable && body.Len() > 0 && !strings.HasSuffix(body.String(), "\n") {
+							body.WriteByte('\n')
+						}
 						inTable = true
 					}
 				case "pard":
-					if !skip && activeCapture() == nil && inTable && len(curRow) == 0 && strings.TrimSpace(cellBuf.String()) == "" && len(tableRows) > 0 {
-						// Only flush if next tokens are not \intbl/\trowd; peek ahead briefly.
-						if !upcomingTableControl(s, i) {
-							flushTable()
-						}
-					}
+					cur.intbl = false
 				case "cell":
 					if !skip {
 						if inTable && activeCapture() == nil {
@@ -289,18 +388,7 @@ func extract(s string) string {
 						}
 					}
 				case "par", "line":
-					if !skip {
-						if inTable && activeCapture() == nil {
-							if cellBuf.Len() > 0 {
-								cellBuf.WriteByte(' ')
-							}
-						} else {
-							if len(tableRows) > 0 && !inTable {
-								flushTable()
-							}
-							writeStr("\n")
-						}
-					}
+					newLine()
 				case "tab":
 					if !skip {
 						writeStr("\t")
@@ -308,7 +396,7 @@ func extract(s string) string {
 				case "page", "sect":
 					if !skip {
 						if inTable && activeCapture() == nil {
-							flushTable()
+							leaveTable()
 						}
 						writeStr("\n\n")
 					}
@@ -336,6 +424,7 @@ func extract(s string) string {
 		case c == '{':
 			flushHex()
 			dest, ignorable := groupDest(s, i+1)
+			opened := len(frames)
 			switch dest {
 			case "fldinst":
 				if end := findGroupEnd(s, i+1); end > i {
@@ -367,29 +456,35 @@ func extract(s string) string {
 					frames = append(frames, frame{kind: frameNormal})
 				}
 			}
+			frames[opened].saved = cur
+			frames[opened].fonts = dest == "fonttbl"
 			i++
 		case c == '}':
 			flushHex()
 			if len(frames) > 0 {
 				fr := frames[len(frames)-1]
 				frames = frames[:len(frames)-1]
+				cur = fr.saved
+				if fr.fonts && !inFontTable(frames) {
+					setFont(defaultFont) // text may start without choosing a font
+				}
 				switch fr.kind {
 				case frameFldrslt:
 					if fr.url != "" {
 						writeStr(" (" + fr.url + ")")
 					}
 				case frameFootnote:
-					if txt := cleanLine(fr.buf.String()); txt != "" {
+					if txt := cleanLine(string(fr.buf)); txt != "" {
 						footnotes = append(footnotes, txt)
 						writeStr("[^" + strconv.Itoa(len(footnotes)) + "]")
 					}
 				case frameHeader:
-					if txt := cleanLine(fr.buf.String()); txt != "" && !seenHeader[txt] {
+					if txt := cleanLine(string(fr.buf)); txt != "" && !seenHeader[txt] {
 						seenHeader[txt] = true
 						headers = append(headers, txt)
 					}
 				case frameFooter:
-					if txt := cleanLine(fr.buf.String()); txt != "" && !seenFooter[txt] {
+					if txt := cleanLine(string(fr.buf)); txt != "" && !seenFooter[txt] {
 						seenFooter[txt] = true
 						footers = append(footers, txt)
 					}
@@ -397,6 +492,17 @@ func extract(s string) string {
 			}
 			i++
 		default:
+			if c >= utf8.RuneSelf && !isUTF8 || c >= 0x40 && openPair(hexBuf, cur.codepage) {
+				if !inSkip(frames) {
+					hexBuf = append(hexBuf, c)
+				}
+				i++
+				break
+			}
+			if c == '\n' || c == '\r' { // line breaks in the source mean nothing
+				i++
+				break
+			}
 			flushHex()
 			r, sz := utf8.DecodeRuneInString(s[i:])
 			if !inSkip(frames) {
@@ -406,8 +512,13 @@ func extract(s string) string {
 		}
 	}
 	flushHex()
-	if len(tableRows) > 0 {
-		flushTable()
+	if inTable {
+		if len(curRow) > 0 { // the file ends inside a row
+			curRow = append(curRow, strings.TrimSpace(cellBuf.String()))
+			tableRows = append(tableRows, curRow)
+			cellBuf.Reset()
+		}
+		leaveTable()
 	}
 
 	var out strings.Builder
@@ -434,45 +545,29 @@ func extract(s string) string {
 	return res
 }
 
-func upcomingTableControl(s string, i int) bool {
-	limit := i + 120
-	if limit > len(s) {
-		limit = len(s)
+// openPair reports whether raw ends with the first half of a double-byte
+// character. Its second half may be written as a plain letter.
+func openPair(raw []byte, codepage int) bool {
+	switch codepage {
+	case 932, 936, 949, 950:
+	default:
+		return false
 	}
-	chunk := s[i:limit]
-	if idx := strings.IndexByte(chunk, '\n'); idx >= 0 {
-		chunk = chunk[:idx]
+	open := false
+	for _, b := range raw {
+		open = !open && b >= 0x81 && b <= 0xFE && (codepage != 932 || b < 0xA1 || b > 0xDF)
 	}
-	return strings.Contains(chunk, `\intbl`) || strings.Contains(chunk, `\trowd`)
+	return open
 }
 
-func decodeRTFHex(raw []byte, codepage int) string {
-	if codepage == 949 {
-		for _, b := range raw {
-			if b >= 0x80 {
-				return string(textenc.ToUTF8(raw))
-			}
+// inFontTable reports whether the innermost groups belong to the font table.
+func inFontTable(frames []frame) bool {
+	for _, f := range frames {
+		if f.fonts {
+			return true
 		}
 	}
-	var sb strings.Builder
-	for _, b := range raw {
-		sb.WriteRune(cp1252Rune(b))
-	}
-	return sb.String()
-}
-
-var cp1252High = [32]rune{
-	0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-	0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
-	0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-	0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
-}
-
-func cp1252Rune(b byte) rune {
-	if b >= 0x80 && b <= 0x9F {
-		return cp1252High[b-0x80]
-	}
-	return rune(b)
+	return false
 }
 
 func renderRTFTable(rows [][]string) string {
@@ -584,7 +679,7 @@ func skipDest(d string) bool {
 		"pnseclvl", "pntxta", "pntxtb", "listlevel", "leveltext", "levelnumbers",
 		"datastore", "xmlnstbl", "shprslt", "nonshppict",
 		"datafield", "themedata", "objdata", "bkmkstart", "bkmkend", "xe", "tc",
-		"latentstyles", "colorschememapping", "ftnsep", "aftnsep":
+		"latentstyles", "sp", "filetbl", "revtbl", "rsidtbl", "objclass", "objname", "colorschememapping", "ftnsep", "aftnsep":
 		return true
 	}
 	return false
@@ -636,7 +731,7 @@ func isLetter(c uint8) bool {
 
 func writeRune(b *strings.Builder, r rune) {
 	switch r {
-	case '\r':
+	case '\r', 0:
 		return
 	case '\n':
 		b.WriteByte(' ')

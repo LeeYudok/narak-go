@@ -47,6 +47,9 @@ type File struct {
 
 	// codepage is the workbook CODEPAGE record value (e.g. 949 for Korean CP949).
 	codepage uint16
+
+	// version tells the record layouts apart.
+	version biffVersion
 }
 
 // OpenFile opens the .xls workbook at path. The returned File must be
@@ -70,17 +73,7 @@ func OpenReader(r io.ReaderAt) (*File, error) {
 		return nil, err
 	}
 
-	container, err := cfb.Open(r, size)
-	if err != nil {
-		return nil, err
-	}
-
-	entry := container.Root.Find("Workbook")
-	if entry == nil {
-		return nil, errors.New("xls: stream Workbook not found")
-	}
-
-	stream, err := entry.Open()
+	stream, err := workbookStream(r, size)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +87,25 @@ func OpenReader(r io.ReaderAt) (*File, error) {
 	}
 
 	return f, nil
+}
+
+// workbookStream finds the record stream. Excel 97 and later call it Workbook,
+// Excel 5.0 and 95 call it Book, and older files are the stream itself.
+func workbookStream(r io.ReaderAt, size int64) (streamReader, error) {
+	var head [4]byte
+	if _, err := r.ReadAt(head[:], 0); err == nil && versionOf(head[:]) != biffUnknown {
+		return io.NewSectionReader(r, 0, size), nil
+	}
+	container, err := cfb.Open(r, size)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"Workbook", "Book"} {
+		if entry := container.Root.Find(name); entry != nil {
+			return entry.Open()
+		}
+	}
+	return nil, errors.New("xls: stream Workbook not found")
 }
 
 func readerSize(r io.ReaderAt) (int64, error) {
@@ -155,6 +167,12 @@ loop:
 
 			return err
 		}
+		if f.version == biffUnknown {
+			if f.version = rec.version(); f.version == biffUnknown {
+				f.version = biff8
+			}
+		}
+		rec = f.normalize(rec)
 
 		switch rec.recType {
 		case recEOF:
@@ -220,6 +238,10 @@ loop:
 		}
 	}
 
+	if f.version < biff5 && len(sheets) == 0 {
+		// Before Excel 5.0 a file was one sheet.
+		sheets = []Sheet{{name: "Sheet1"}}
+	}
 	f.sheets = sheets
 
 	dateXFECache := make([]bool, len(xfFormats))

@@ -296,7 +296,7 @@ func (fi *fontInfo) simpleGlyph(b byte) glyph {
 }
 
 func isKnownText(text string) bool {
-	return text != "" && text != string(utf8.RuneError) && text != "\x00"
+	return text != "" && text != string(utf8.RuneError) && text != "\x00" && text != "\uf000"
 }
 
 // compositeGlyph 는 합성 글꼴의 다음 코드와 그 바이트 수를 돌려준다.

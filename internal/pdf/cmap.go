@@ -215,7 +215,7 @@ func (cm unicodeCMap) decodeCode(bs []byte) (string, int) {
 			for _, space := range cm.codeSpaces[width] {
 				if space.contains(bs[:width]) {
 					if decoded, ok := cm.mappings[string(bs[:width])]; ok {
-						return decoded, width
+						return readable(decoded), width
 					}
 					if width > 1 {
 						return string(utf8.RuneError), width
@@ -227,7 +227,7 @@ func (cm unicodeCMap) decodeCode(bs []byte) (string, int) {
 	} else {
 		for width := maxWidth; width >= 1; width-- {
 			if decoded, ok := cm.mappings[string(bs[:width])]; ok {
-				return decoded, width
+				return readable(decoded), width
 			}
 		}
 	}
@@ -258,4 +258,13 @@ func (cm unicodeCMap) decode(bs []byte) string {
 		bs = bs[size:]
 	}
 	return text.String()
+}
+
+// readable 은 U+F000 을 읽지 못한 글자로 바꾼다. 한컴오피스는 글머리표나 낫표처럼
+// 유니코드를 모르는 글자를 모두 이 값으로 적는다. 지우면 글자가 빠진 것을 알 수 없다.
+func readable(text string) string {
+	if text == "\uf000" {
+		return string(utf8.RuneError)
+	}
+	return text
 }

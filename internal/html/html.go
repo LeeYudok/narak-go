@@ -79,16 +79,63 @@ func Decode(b []byte) (*docir.Document, error) {
 	return &bd.doc, nil
 }
 
-// hasSlides 는 문서에 class="slide" 요소가 있는지 본다.
+// hasSlides 는 문서가 슬라이드 덱인지 본다. 덱은 글자 대부분이 슬라이드 안에 있다.
+// 본문 중간에 사진 넘기개(class="carousel slide")를 둔 보통 쪽은 덱이 아니다.
 func hasSlides(b []byte) bool {
+	type element struct {
+		name        string
+		slide, skip bool
+	}
+	var stack []element
+	slides, skips, inside, outside := 0, 0, 0, 0
+	found := false
+	pop := func() {
+		top := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if top.slide {
+			slides--
+		}
+		if top.skip {
+			skips--
+		}
+	}
 	tz := newTokenizer(b)
 	for {
 		tok, ok := tz.next()
 		if !ok {
-			return false
+			return found && inside >= outside
 		}
-		if tok.kind == tokStart && isSlide(tok) {
-			return true
+		switch tok.kind {
+		case tokText:
+			n := len(strings.Join(strings.Fields(tok.text), ""))
+			if slides > 0 {
+				inside += n
+			} else if skips == 0 {
+				outside += n
+			}
+		case tokStart:
+			if voidElements[tok.name] || tok.self {
+				continue
+			}
+			e := element{name: tok.name, slide: isSlide(tok)}
+			e.skip = skipElements[tok.name] || tok.name == "title" || isHidden(tok) && !e.slide
+			if e.slide {
+				found = true
+				slides++
+			}
+			if e.skip {
+				skips++
+			}
+			stack = append(stack, e)
+		case tokEnd:
+			for i := len(stack) - 1; i >= 0; i-- {
+				if stack[i].name == tok.name {
+					for len(stack) > i {
+						pop()
+					}
+					break
+				}
+			}
 		}
 	}
 }

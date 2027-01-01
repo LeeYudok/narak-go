@@ -372,12 +372,14 @@ func (r *Reader) sector(n uint32) ([]byte, error) {
 	}
 
 	off := (int64(n) + 1) * int64(r.sectorSize)
-	if off+int64(r.sectorSize) > r.size {
+	if off >= r.size {
 		return nil, fmt.Errorf("%w: sector %d is beyond the end of the file", ErrCorrupt, n)
 	}
 
+	// Some writers leave out the unused end of the last sector. It reads as
+	// zeros.
 	buf := make([]byte, r.sectorSize)
-	if _, err := r.src.ReadAt(buf, off); err != nil {
+	if _, err := r.src.ReadAt(buf[:min(int64(r.sectorSize), r.size-off)], off); err != nil {
 		return nil, fmt.Errorf("cfb: reading sector %d: %w", n, err)
 	}
 

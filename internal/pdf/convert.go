@@ -138,7 +138,7 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, images bool, rep
 		}
 		if !hasRuns[i] {
 			for _, img := range saved {
-				if _, err := fmt.Fprintf(f, "![이미지 %d](%s)\n\n", img.N, img.Name); err != nil {
+				if _, err := fmt.Fprintf(f, "![이미지 %d](%s)\n\n", img.N, docir.FileTarget(img.Name)); err != nil {
 					return err
 				}
 			}
@@ -158,7 +158,7 @@ func writeMarkdown(f *os.File, doc *Document, out, path string, images bool, rep
 			}
 		}
 		for _, img := range saved {
-			if _, err := fmt.Fprintf(f, "\n![이미지 %d](%s)\n", img.N, img.Name); err != nil {
+			if _, err := fmt.Fprintf(f, "\n![이미지 %d](%s)\n", img.N, docir.FileTarget(img.Name)); err != nil {
 				return err
 			}
 		}

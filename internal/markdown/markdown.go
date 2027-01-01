@@ -643,7 +643,7 @@ func writeImages(srcPath, outDir string, sheets []model.Sheet) ([][]string, erro
 			if err := copyZipFile(zf, filepath.Join(assetDir, name)); err != nil {
 				return nil, err
 			}
-			refs[i] = append(refs[i], fmt.Sprintf(`![이미지 %d](%s/%s)`, seq, base, name))
+			refs[i] = append(refs[i], fmt.Sprintf(`![이미지 %d](%s/%s)`, seq, docir.FileTarget(base), name))
 		}
 	}
 	return refs, nil

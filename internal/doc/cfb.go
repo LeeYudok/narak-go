@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"narak/internal/docir"
+	"narak/internal/textenc"
 	"narak/internal/xls/cfb"
 )
 
@@ -33,6 +35,11 @@ func extractDocument(b []byte) (string, error) {
 		return extract(b), nil
 	}
 	wIdent := binary.LittleEndian.Uint16(wd[0:2])
+	if wIdent == word95Ident || wIdent == word6Ident {
+		if text, ok := extractWord95(wd); ok {
+			return text, nil
+		}
+	}
 	if wIdent != 0xA5EC {
 		return extract(wd), nil
 	}
@@ -297,6 +304,34 @@ func extractPlainSubdocLines(units []uint16) []string {
 	return out
 }
 
+// docField is one Word field: its instruction and the result shown for it.
+type docField struct {
+	instruction []rune
+	result      []rune
+	inResult    bool
+}
+
+// markdown gives what the reader sees of the field. A button field has no
+// result; its label is part of the instruction.
+func (f docField) markdown() string {
+	instruction := strings.TrimSpace(string(f.instruction))
+	name, rest, _ := strings.Cut(instruction, " ")
+	switch strings.ToUpper(name) {
+	case "MACROBUTTON", "GOTOBUTTON":
+		_, label, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		return label
+	}
+	text := string(f.result)
+	if strings.ToUpper(name) != "HYPERLINK" || strings.TrimSpace(text) == "" {
+		return text
+	}
+	url := extractURL(instruction)
+	if url == "" || strings.Contains(text, "](") {
+		return text
+	}
+	return "[" + strings.TrimSpace(text) + "](" + docir.URLTarget(url) + ")"
+}
+
 // renderStructuredDocUnits converts a Word Piece Table UTF-16 slice into
 // Markdown paragraphs, Markdown hyperlinks, and GFM tables (reconstructed from
 // Word 0x07 cell/row delimiters).
@@ -306,9 +341,19 @@ func renderStructuredDocUnits(units []uint16) string {
 	var tableRows [][]string
 	var curRow []string
 
-	linkMode := 0 // 0=none, 1=instruction, 2=result
-	var fieldBuf strings.Builder
-	linkURL := ""
+	var fields []docField // open fields, innermost last
+	write := func(r rune) {
+		if len(fields) == 0 {
+			cur.WriteRune(r)
+			return
+		}
+		f := &fields[len(fields)-1]
+		if f.inResult {
+			f.result = append(f.result, r)
+		} else {
+			f.instruction = append(f.instruction, r)
+		}
+	}
 
 	flushTable := func() {
 		if len(tableRows) == 0 {
@@ -340,22 +385,30 @@ func renderStructuredDocUnits(units []uint16) string {
 		tableRows = nil
 	}
 
-	flushFieldMD := func() {
-		if linkMode == 2 {
-			txt := strings.TrimSpace(fieldBuf.String())
-			if linkURL != "" && txt != "" {
-				cur.WriteString("[" + txt + "](" + linkURL + ")")
-			} else if txt != "" {
-				cur.WriteString(txt)
+	endField := func() {
+		if len(fields) == 0 {
+			return
+		}
+		f := fields[len(fields)-1]
+		fields = fields[:len(fields)-1]
+		for _, r := range f.markdown() {
+			write(r)
+		}
+	}
+	// A field result may run over several paragraphs or cells. What is read of
+	// it belongs to the text before the break.
+	breakFields := func() {
+		for i := range fields {
+			f := &fields[i]
+			if f.inResult {
+				cur.WriteString(f.markdown())
+				f.result = nil
 			}
 		}
-		fieldBuf.Reset()
-		linkURL = ""
-		linkMode = 0
 	}
 
 	flushPara := func() {
-		flushFieldMD()
+		breakFields()
 		txt := strings.TrimSpace(cur.String())
 		cur.Reset()
 		if txt == "" {
@@ -369,7 +422,7 @@ func renderStructuredDocUnits(units []uint16) string {
 		u := units[i]
 		switch {
 		case u == 0x07:
-			flushFieldMD()
+			breakFields()
 			// In MS-DOC, a table cell ends with 0x07, and a table row ends with
 			// an extra 0x07 (so cur is empty right after the last cell's 0x07).
 			if cur.Len() == 0 && len(curRow) > 0 {
@@ -392,26 +445,22 @@ func renderStructuredDocUnits(units []uint16) string {
 				flushPara()
 			}
 		case u == 0x0B:
-			flushFieldMD()
-			cur.WriteByte(' ')
+			write(' ')
 		case u == 0x09:
-			if linkMode == 1 || linkMode == 2 {
-				fieldBuf.WriteByte(' ')
-			} else {
-				cur.WriteByte(' ')
-			}
+			write(' ')
+		case u == 0x1E: // non-breaking hyphen
+			write('-')
 		case u == 0x13:
-			fieldBuf.Reset()
-			linkURL = ""
-			linkMode = 1
+			fields = append(fields, docField{})
 		case u == 0x14:
-			linkURL = extractURL(fieldBuf.String())
-			fieldBuf.Reset()
-			linkMode = 2
+			if len(fields) > 0 {
+				fields[len(fields)-1].inResult = true
+			}
 		case u == 0x15:
-			flushFieldMD()
+			endField()
 		case u >= 0x20 && u != 0xFFFE && u != 0xFFFF:
 			if u >= 0xE000 && u <= 0xF8FF {
+				write(textenc.SymbolRune(rune(u)))
 				continue
 			}
 			var r rune
@@ -423,11 +472,7 @@ func renderStructuredDocUnits(units []uint16) string {
 			} else {
 				r = rune(u)
 			}
-			if linkMode == 1 || linkMode == 2 {
-				fieldBuf.WriteRune(r)
-			} else {
-				cur.WriteRune(r)
-			}
+			write(r)
 		}
 	}
 	if len(curRow) > 0 {

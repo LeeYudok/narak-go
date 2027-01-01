@@ -174,7 +174,7 @@ func ConvertText(path, outDir string) error {
 			if target == "" {
 				target = "image"
 			}
-			if _, err := io.WriteString(f, "!["+alt+"]("+target+")\n\n"); err != nil {
+			if _, err := io.WriteString(f, "!["+alt+"]("+docir.FileTarget(target)+")\n\n"); err != nil {
 				return err
 			}
 		case it.heading > 0:

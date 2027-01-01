@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"narak/internal/docir"
 	"narak/internal/xlsx/model"
 )
 
@@ -139,9 +140,9 @@ func applySheetHyperlinks(zf *zip.File, sh *model.Sheet, rels map[string]relEntr
 				if ri >= lk.r0 && ri <= lk.r1 && col >= lk.c0 && col <= lk.c1 {
 					txt := strings.TrimSpace(sh.Rows[ri][ci].Text)
 					if txt == "" {
-						sh.Rows[ri][ci].Text = "[" + lk.url + "](" + lk.url + ")"
-					} else if !strings.Contains(txt, "]("+lk.url+")") {
-						sh.Rows[ri][ci].Text = "[" + txt + "](" + lk.url + ")"
+						sh.Rows[ri][ci].Text = "[" + lk.url + "](" + docir.URLTarget(lk.url) + ")"
+					} else if !strings.Contains(txt, "]("+docir.URLTarget(lk.url)+")") {
+						sh.Rows[ri][ci].Text = "[" + txt + "](" + docir.URLTarget(lk.url) + ")"
 					}
 					break
 				}

@@ -3,6 +3,8 @@ package odp
 import (
 	"io"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 // WriteMarkdown 은 Document 를 마크다운으로 writer 에 쓴다.
@@ -45,7 +47,7 @@ func WriteMarkdown(w io.Writer, doc *Document) error {
 				if target == "" {
 					target = "image"
 				}
-				if _, err := io.WriteString(w, "!["+alt+"]("+target+")\n"); err != nil {
+				if _, err := io.WriteString(w, "!["+alt+"]("+docir.FileTarget(target)+")\n"); err != nil {
 					return err
 				}
 			}

@@ -42,6 +42,7 @@ CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -o nk ./cmd/nk
 | 문서 | 언제 읽나 |
 | :--- | :--- |
 | [AGENT-GUIDE.md](AGENT-GUIDE.md) | AI 에이전트가 `nk` CLI, Go 공개 API, MCP 서버, 지원 포맷, 기여 규칙을 한 번에 파악할 때 |
+| [QUALITY.md](QUALITY.md) | 포맷별 품질 점수의 기준을 보거나 변환 수정 전후의 점수를 비교할 때 |
 | [REAL-SAMPLE-VERIFICATION.md](REAL-SAMPLE-VERIFICATION.md) | 실전 문서 샘플별 변환 결과와 검증 수치를 확인할 때 |
 | [../AGENTS.md](../AGENTS.md) | 순수 Go 원칙, Rust 포팅 대비 코딩 규칙(R1~R9), PAE(Programmable AI Engineering) 검증 기준을 확인할 때 |
 | [../AGENTS.yaml](../AGENTS.yaml) | 기계 판독용 구성요소 그래프, 명령 목록, 환경변수 키, 정책을 조회할 때 |

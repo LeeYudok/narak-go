@@ -568,7 +568,7 @@ func appendImages(mdPath, srcPath string, opts convertOpts) error {
 	var b strings.Builder
 	b.WriteString("\n\n## 첨부 이미지\n\n")
 	for _, name := range imgs {
-		fmt.Fprintf(&b, "![%s](%s)\n\n", name, filepath.ToSlash(filepath.Join("assets", stem, name)))
+		fmt.Fprintf(&b, "![%s](%s)\n\n", name, docir.FileTarget(filepath.ToSlash(filepath.Join("assets", stem, name))))
 		if opts.ocrCfg.URL != "" && opts.ocrCfg.Model != "" {
 			if txt, oerr := imgocr.OCRImage(opts.ocrCfg, filepath.Join(assetsDir, name)); oerr == nil && txt != "" {
 				for _, line := range strings.Split(txt, "\n") {

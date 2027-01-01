@@ -65,6 +65,7 @@ nodes:
 - {id: rulecheck, type: go-binary, label: 'AST rule checker R1-R6 R8 R9, baseline, mutation eval, and area coverage', path: scripts/go/rulecheck, area: tool}
 - {id: convert-script, type: go-binary, label: 'Builds nk and converts samples-docs to output-md', path: scripts/go/convert, area: tool}
 - {id: pae-suite, type: go-package, label: 'PAE corpus, roundtrip, and performance regression tests', path: scripts/go/pae, area: tool}
+- {id: quality, type: go-binary, label: 'Scores nk Markdown per document format against independent reference text', path: scripts/go/quality, area: tool}
 - {id: pae-bun, type: bun-script, label: 'Extended PAE gate runner (buildcheck, race, corpus, benchmarks)', path: scripts/bun/pae.ts, area: tool}
 - {id: build-nk, type: go-binary, label: 'Builds nk binary with embedded version and Windows resource metadata', path: scripts/go/build-nk, area: tool}
 - {id: privacy-hook, type: bun-script, label: 'pre-commit/pre-push secret scan via dok3-privacy-gate; blocks candidates on added lines only; reviewed binaries pass by SHA-256 allow list', path: scripts/bun/privacy-hook.ts, area: tool}
@@ -143,6 +144,7 @@ commands:
     md_to_report_hwpx: 'nk convert -t out.hwpx -rewrite report -llm-url <base>/v1 -llm-model <model> -llm-md out.llm.md in.md'
     rewrite_bench: 'go run ./cmd/rewritebench run -src in.md -out bench -url <base>/v1 -prompt v3=report-plain -models m1,m2 && go run ./cmd/rewritebench score -src in.md bench/*.md'
     batch_convert: 'go run ./scripts/go/convert -root samples-docs -out output-md'
+    quality: 'go run ./scripts/go/quality -root <corpus dir> -worst 5'
     hwpview: 'go run ./cmd/hwpview -rhwp <rhwp>/pkg [-dir <read-only samples>]  # http://127.0.0.1:8790, drag files to upload'
   checks:
     agents_yaml: scripts/check-agents-yaml.sh
@@ -179,6 +181,7 @@ docs:
 - {path: docs/README.md, what: 'AI agent documentation index and 60-second quickstart'}
 - {path: docs/AGENT-GUIDE.md, what: 'Complete agent handbook: nk CLI, narak Go API, MCP servers, 18 formats, PAE and Rust-port rules'}
 - {path: docs/REAL-SAMPLE-VERIFICATION.md, what: 'Public real-world sample verification matrix (27 files across 16 formats + cross-conversions)'}
+- {path: docs/QUALITY.md, what: 'Quality criteria per document format, how to score, latest scores and limits'}
 - {path: CHANGELOG.md, what: 'Version history (source of nk --version)'}
 - {path: scripts/bun/PAE.md, what: 'Extended PAE gate and corpus/performance verification guide'}
 - {path: scripts/go/rulecheck/baseline.list, what: 'Approved legacy rule violations'}

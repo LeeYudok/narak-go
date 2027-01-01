@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"strconv"
 	"strings"
+
+	"narak/internal/docir"
 )
 
 type slideCtx struct {
@@ -306,7 +308,7 @@ func extractTextFromTxBodyCtx(txBody *node, ctx *slideCtx) string {
 					continue
 				}
 				if url := runHyperlink(c, ctx); url != "" && strings.TrimSpace(txt) != "" {
-					line.WriteString("[" + strings.TrimSpace(txt) + "](" + url + ")")
+					line.WriteString("[" + strings.TrimSpace(txt) + "](" + docir.URLTarget(url) + ")")
 				} else {
 					line.WriteString(txt)
 				}

@@ -53,10 +53,11 @@ func TestMetadataSkipped(t *testing.T) {
 	}
 }
 
-func TestRawLFBecomesSpace(t *testing.T) {
-	// Raw newlines in the RTF source are whitespace, not paragraph breaks.
-	got := extract("한글\n문서\ntext")
-	want := "한글 문서 text\n"
+func TestRawLineBreakIsIgnored(t *testing.T) {
+	// The RTF specification has readers ignore CR and LF in the source. Writers
+	// wrap lines anywhere, and a break must not split a word.
+	got := extract("한글\n문서 \r\ntext")
+	want := "한글문서 text\n"
 	if got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}

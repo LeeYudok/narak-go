@@ -577,6 +577,6 @@ func atoi(s string) int {
 // signature rather than the extension: a BIFF workbook is a CFB file and an
 // OOXML workbook is a ZIP file, whatever the name says.
 func isXLS(path string) bool {
-	t, err := detect.FromFile(path)
-	return err == nil && t == detect.CFB
+	r, err := detect.ProbeFile(path)
+	return err == nil && (r.Container == detect.CFB || r.Format == detect.FormatXLS && r.Container != detect.Zip)
 }
