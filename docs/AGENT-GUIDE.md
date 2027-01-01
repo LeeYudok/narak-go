@@ -81,11 +81,11 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | :--- | :--- | :--- |
 | `-out DIR` | `-o` | 변환 결과 파일을 저장할 출력 디렉터리를 지정한다. 생략하면 원본 옆에 저장한다. |
 | `-recursive` | `-r` | 하위 디렉터리를 재귀 탐색하고 지원 압축 파일 내부 문서도 함께 변환한다. |
-| `-images` | `-i` | 문서 내 첨부 이미지를 `assets/<파일명>/`에 추출하고 마크다운에 연결한다. |
+| `-images` | `-i` | 첨부 이미지를 추출해 마크다운에 연결한다. PDF 그림은 이 옵션을 켜야 저장하며, `assets/<파일명>/` 대신 마크다운 옆에 `<파일명>_img_<번호>.png` 또는 JPEG로 저장한다. |
 | `-frontmatter` | `-m` | 3뎁스 분류(`category_path`), 요약, 키워드 태그를 YAML 앞머리로 붙인다. |
 | `-format FMT` | `-F` | 출력 형식을 고른다. `md`(기본), `html`, `text`, `chunks`(RAG용 JSON), `json`(제목별 `sections`와 `tables`, 원문 `markdown`)을 지원한다. |
 | `-anchors` | 없음 | 문단과 블록 앞에 `<!-- block: b-N -->` 앵커 주석을 넣는다. |
-| `-manifest FILE` | 없음 | 변환한 문서 메타데이터를 지정한 JSONL 파일에 색인으로 기록한다. |
+| `-manifest FILE` | 없음 | 저장에 성공한 문서의 메타데이터만 JSONL 색인에 기록한다. 성공한 문서가 없으면 이전 색인을 유지한다. |
 | `-taxonomy FILE` | 없음 | 외부 분류 규칙 JSON 파일 경로를 지정한다. |
 | `-jobs N` | `-j` | 최대 동시 워커 수를 지정한다. 기본값 `0`은 유휴 CPU 기준 자동 계산(`autoWorkers`)이다. |
 | `-to FILE` | `-t` | 단일 입력 문서를 대상 파일 확장자 포맷(`.hwpx`, `.docx`, `.pdf` 등)으로 양방향 변환한다. |
@@ -237,6 +237,8 @@ CGO_ENABLED=0 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -o mcp-filedel 
 `mcp-convert`의 `out_dir`도 `-root` 안이어야 하고 상대 경로는 루트 기준이다. 루트 밖을 가리키는 심볼릭 링크는 거부한다. Fasoo DRM 해제 도구는 도구 인자로 받지 않고 서버를 실행할 때 `-unlock-tool <경로>`로 지정한다.
 
 `mcp-convert`는 stdout을 JSON-RPC 통신 전용으로 쓴다. 도구 호출마다 stderr에 JSON 한 줄을 남긴다. 로그에는 `ts`, `tool`, `path`, `result`, `elapsed_ms`만 기록하며 문서 본문은 남기지 않는다.
+
+`mcp-filedel`은 `-root` 폴더 자체를 지우지 않는다. 루트 밖으로 이어지는 심볼릭 링크 안의 파일은 거부하고, 링크를 지우면 링크만 없어진다. 루트 안의 폴더를 가리키더라도 절대 경로로 만든 링크는 따라가지 않는다.
 
 ### 5.2 제공 도구 명세
 
