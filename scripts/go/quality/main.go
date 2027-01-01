@@ -332,6 +332,9 @@ func reportFields(w io.Writer, formats []string, byFormat map[string][]result, w
 		for _, r := range byFormat[f] {
 			for i, note := range r.fieldNotes {
 				if i >= worst {
+					if worst > 0 {
+						fmt.Fprintf(w, "%s/%s 외 %d건\n", f, r.file, len(r.fieldNotes)-worst)
+					}
 					break
 				}
 				fmt.Fprintf(w, "%s/%s %s\n", f, r.file, note)

@@ -37,9 +37,13 @@ func WriteTable(w io.Writer, grid [][]string, merges []model.MergeRange) {
 	// Track continuation rows of populated cells that span multiple rows.
 	spanChanges := make([]int, len(grid)+1)
 	for _, merge := range merges {
-		if merge.R1 > merge.R0 && strings.TrimSpace(grid[merge.R0][merge.C0]) != "" {
+		if merge.R0 < 0 || merge.C0 < 0 || merge.R0 >= len(grid) || merge.C0 >= len(grid[merge.R0]) {
+			continue
+		}
+		last := min(merge.R1, len(grid)-1)
+		if last > merge.R0 && strings.TrimSpace(grid[merge.R0][merge.C0]) != "" {
 			spanChanges[merge.R0+1]++
-			spanChanges[merge.R1+1]--
+			spanChanges[last+1]--
 		}
 	}
 	activeSpans := 0

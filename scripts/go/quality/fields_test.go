@@ -110,6 +110,17 @@ func TestRunReportsFields(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
 	}
+	out.Reset()
+	o.worst = 1
+	if err := os.WriteFile(filepath.Join(dir, "refuse.txt.fields.tsv"), []byte("1\n2\n3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(o, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "refuse.txt 외 2건") || strings.Contains(out.String(), "a.txt 외") {
+		t.Errorf("shortened list:\n%s", out.String())
+	}
 	if err := os.WriteFile(filepath.Join(dir, "a.txt.fields.tsv"), []byte("\t성명\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
