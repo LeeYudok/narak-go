@@ -65,7 +65,7 @@ nodes:
 - {id: rulecheck, type: go-binary, label: 'AST rule checker R1-R6 R8 R9, baseline, mutation eval, and area coverage', path: scripts/go/rulecheck, area: tool}
 - {id: convert-script, type: go-binary, label: 'Builds nk and converts samples-docs to output-md', path: scripts/go/convert, area: tool}
 - {id: pae-suite, type: go-package, label: 'PAE corpus, roundtrip, and performance regression tests', path: scripts/go/pae, area: tool}
-- {id: quality, type: go-binary, label: 'Scores nk Markdown per document format against independent reference text', path: scripts/go/quality, area: tool}
+- {id: quality, type: go-binary, label: 'Scores nk Markdown per document format against independent reference text, and checks that form values sit under their headings', path: scripts/go/quality, area: tool}
 - {id: pae-bun, type: bun-script, label: 'Extended PAE gate runner (buildcheck, race, corpus, benchmarks)', path: scripts/bun/pae.ts, area: tool}
 - {id: build-nk, type: go-binary, label: 'Builds nk binary with embedded version and Windows resource metadata', path: scripts/go/build-nk, area: tool}
 - {id: privacy-hook, type: bun-script, label: 'pre-commit/pre-push secret scan via dok3-privacy-gate; blocks candidates on added lines only; reviewed binaries pass by SHA-256 allow list', path: scripts/bun/privacy-hook.ts, area: tool}

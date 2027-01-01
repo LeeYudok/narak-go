@@ -2,7 +2,8 @@
 //
 // Each document under -root may have a <file>.ref.txt next to it: its text as
 // an independent tool reads it. A document without one only counts for
-// stability. See docs/QUALITY.md for the criteria.
+// stability. A <file>.fields.tsv lists the values of a form and the headings
+// they belong under. See docs/QUALITY.md for the criteria.
 package main
 
 import (
@@ -31,6 +32,10 @@ type result struct {
 	card   scorecard
 	hasRef bool
 	note   string
+
+	hasFields  bool
+	fields     fieldCounts
+	fieldNotes []string
 }
 
 type options struct {
@@ -120,7 +125,7 @@ func documents(root string) ([]string, error) {
 			return err
 		}
 		if d.Type().IsRegular() && strings.Count(filepath.ToSlash(rel), "/") == 1 &&
-			!strings.HasSuffix(rel, refSuffix) && !strings.HasPrefix(d.Name(), ".") {
+			!strings.HasSuffix(rel, refSuffix) && !strings.HasSuffix(rel, fieldsSuffix) && !strings.HasPrefix(d.Name(), ".") {
 			files = append(files, rel)
 		}
 		return nil
@@ -135,6 +140,18 @@ func evaluate(o options, rel, out string) (result, error) {
 	r.hasRef = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return r, err
+	}
+	var fields []field
+	fieldBytes, err := os.ReadFile(src + fieldsSuffix)
+	r.hasFields = err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return r, err
+	}
+	if r.hasFields {
+		if fields, err = parseFields(string(fieldBytes)); err != nil {
+			return r, fmt.Errorf("%s: %w", rel+fieldsSuffix, err)
+		}
+		r.fields, r.fieldNotes = placeFields("", fields) // until the conversion succeeds
 	}
 	if err := os.Mkdir(out, 0o700); err != nil {
 		return r, err
@@ -185,6 +202,9 @@ func evaluate(o options, rel, out string) (result, error) {
 	}
 	if r.hasRef {
 		scoreText(&r.card, string(md), string(refBytes), spreadsheet(r.format))
+	}
+	if r.hasFields {
+		r.fields, r.fieldNotes = placeFields(string(md), fields)
 	}
 	scoreClean(&r.card, string(md))
 	scoreTables(&r.card, string(md))
@@ -283,5 +303,39 @@ func report(w io.Writer, results []result, o options) bool {
 	if o.worst > 0 {
 		fmt.Fprintln(w)
 	}
+	reportFields(w, formats, byFormat, o.worst)
 	return pass
+}
+
+// reportFields prints where the values of forms turned up. It is apart from
+// the score, which stays comparable with runs on documents without fields.
+func reportFields(w io.Writer, formats []string, byFormat map[string][]result, worst int) {
+	head := "\n| 포맷 | 서식 문서 | 제목 있는 값 | 맞는 칸 | 다른 칸 | 없음 | 제목 없는 값 | 찾음 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n"
+	for _, f := range formats {
+		var n fieldCounts
+		docs := 0
+		for _, r := range byFormat[f] {
+			if r.hasFields {
+				docs++
+				n.add(r.fields)
+			}
+		}
+		if docs == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "%s| %s | %d | %d | %d (%.1f%%) | %d | %d | %d | %d |\n", head, f, docs,
+			sum(n.headed), n.headed[placeRight], 100*float64(n.headed[placeRight])/float64(max(1, sum(n.headed))),
+			n.headed[placeWrong], n.headed[placeMissing], sum(n.bare), n.bare[placeRight])
+		head = ""
+	}
+	for _, f := range formats {
+		for _, r := range byFormat[f] {
+			for i, note := range r.fieldNotes {
+				if i >= worst {
+					break
+				}
+				fmt.Fprintf(w, "%s/%s %s\n", f, r.file, note)
+			}
+		}
+	}
 }
