@@ -403,7 +403,13 @@ func readTag(s string) (string, int) {
 const maxSpan = 1000
 
 func span(tag, name string) int {
-	_, v, ok := strings.Cut(strings.ToLower(tag), name+"=")
+	tag = strings.ToLower(tag)
+	v, ok := "", false
+	for _, space := range []string{" ", "\t", "\r", "\n"} { // not data-rowspan
+		if _, v, ok = strings.Cut(tag, space+name+"="); ok {
+			break
+		}
+	}
 	if !ok {
 		return 1
 	}
@@ -506,6 +512,15 @@ func htmlGrids(md string) ([]grid, string) {
 			}
 		}
 		i += size
+	}
+	// A cut-off document may leave tables open. Their text still counts.
+	for len(open) > 0 {
+		t := open[len(open)-1]
+		if t.start >= 0 {
+			t.endCell(plain(md[t.start:]))
+		}
+		out = append(out, t.g)
+		open = open[:len(open)-1]
 	}
 	return out, rest.String()
 }

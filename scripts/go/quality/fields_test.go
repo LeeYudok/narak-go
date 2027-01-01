@@ -30,6 +30,9 @@ func TestPlaceFields(t *testing.T) {
 		{"html colspan", span, "200", "근로", "소득", placeRight},
 		{"html rowspan moves the next row", span, "100", "근로", "국내", placeRight},
 		{"html wrong column", span, "100", "근로", "국외", placeWrong},
+		{"html table without an end", "<table><tr><td>성명</td><td>홍길동", "홍길동", "성명", "", placeRight},
+		{"other attribute with span in its name", "<table><tr><td data-rowspan=\"2\">매출</td><td>세액</td></tr><tr><td>7</td><td>8</td></tr></table>", "7", "", "매출", placeRight},
+		{"span on a new line", "<table><tr><td\nrowspan=2>1기</td><td>매출</td></tr><tr><td>7</td></tr></table>", "7", "1기", "매출", placeRight},
 		{"heading in the cell", "| 성명: 홍길동 | 주소 |\n|---|---|\n", "홍길동", "성명", "", placeRight},
 		{"heading above, no columns", "| 성명 | 주소 |\n|---|---|\n| 홍길동 | 서울 |\n", "홍길동", "성명", "", placeRight},
 		{"heading to the right", "| 홍길동 | 성명 |\n|---|---|\n", "홍길동", "성명", "", placeWrong},
@@ -109,6 +112,17 @@ func TestRunReportsFields(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
+	}
+	out.Reset()
+	o.worst = 1
+	if err := os.WriteFile(filepath.Join(dir, "refuse.txt.fields.tsv"), []byte("1\n2\n3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(o, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "refuse.txt 외 2건") || strings.Contains(out.String(), "a.txt 외") {
+		t.Errorf("shortened list:\n%s", out.String())
 	}
 	if err := os.WriteFile(filepath.Join(dir, "a.txt.fields.tsv"), []byte("\t성명\n"), 0o600); err != nil {
 		t.Fatal(err)
