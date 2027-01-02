@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-- `nk edit`로 HWP·HWPX 문구와 자리표시자를 바꾸고 `nk validate`로 문서 구조를 검사합니다 (#84).
+## [0.8.0] - 2027-01-02
+
+- `nk edit` 및 `narak.ApplyFormEdits`로 HWP·HWPX 문구·자리표시자, 라벨 옆/아래 셀(중첩 표 포함), 체크박스(분리 run 포함), 표 행 추가·안전 삭제, 직인·이미지 삽입(분리 run 포함), 머리말·꼬리말·쪽번호를 편집합니다. HWPX는 미변경 ZIP 엔트리의 압축 데이터를 보존합니다 (#84, #91).
+- Markdown에서 생성한 HWP·HWPX의 문단과 표 셀(다중 줄 `<br>` 포함)에 `***굵은 기울임***`, `**굵게**`, `*기울임*`, `++밑줄++` 글자 서식을 적용하고 코드 블록·인라인 코드·이스케이프 표기는 보존합니다 (#86, #92).
+- `nk compose`와 `narak.Compose`·`narak.WriteComposed`로 공문(`official`), 요약보고(`summary`), 계획보고(`plan`), 보도자료(`press`), 회의록(`minutes`) 5종 조판 계약과 이미지 블록을 지원합니다. 5종 모두 HWPX 라운드트립과 `@rhwp/core@0.9.3` 렌더링 쪽수 대조를 확인했습니다 (#88, #92, #95).
+- `nk validate [-json] [-strict]`와 `narak.InspectHWP`, `nk preview -o <dir> [-pdf <out.pdf>] [-json]`과 `narak.AnalyzeLayout`·`narak.RenderPreview`·`narak.WritePreview`로 구조 검사·레이아웃 린트·순수 Go SVG/PDF 미리보기를 제공하고 실제 한컴 실기 검토 상태(`not_verified`)와 구분합니다 (#84, #88, #93).
+- `AGENTS.yaml` 검증 스크립트를 Bun TypeScript(`scripts/bun/check-agents-yaml.ts`)로 전환하고 `scripts/check-agents-yaml.sh`를 제거했습니다 (#90).
 
 ## [0.7.1] - 2027-01-02
 
