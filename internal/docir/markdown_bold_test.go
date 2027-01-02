@@ -152,7 +152,7 @@ func TestFromStyledMarkdown(t *testing.T) {
 		}{
 			{"escaped", `\**유지\**`, `\**유지\**`, 0},
 			{"escaped backslash before bold", `\\**강조**`, `\\강조`, 2},
-			{"triple asterisks", `***유지***`, `***유지***`, 0},
+			{"triple asterisks bold italic", `***유지***`, `유지`, 0},
 			{"quad asterisks", `a **** b`, `a **** b`, 0},
 			{"whitespace bordered then real bold", `** 여백 ** 그리고 **강조**`, `** 여백 ** 그리고 강조`, 2},
 			{"unclosed", `**열림`, `**열림`, 0},

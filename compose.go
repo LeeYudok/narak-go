@@ -13,6 +13,9 @@ type (
 	ComposeSpec    = docir.ComposeSpec
 	PageSpec       = docir.PageSpec
 	OfficialMeta   = docir.OfficialMeta
+	PressMeta      = docir.PressMeta
+	MinutesMeta    = docir.MinutesMeta
+	ComposeImage   = docir.ComposeImage
 	CoverSpec      = docir.CoverSpec
 	KeyValue       = docir.KeyValue
 	ComposeSection = docir.ComposeSection
@@ -27,6 +30,8 @@ const (
 	PresetOfficial = docir.PresetOfficial
 	PresetSummary  = docir.PresetSummary
 	PresetPlan     = docir.PresetPlan
+	PresetPress    = docir.PresetPress
+	PresetMinutes  = docir.PresetMinutes
 
 	ComposeErrInvalidPreset   = docir.ComposeErrInvalidPreset
 	ComposeErrMissingRequired = docir.ComposeErrMissingRequired

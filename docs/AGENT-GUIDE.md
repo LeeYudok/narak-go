@@ -105,11 +105,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 
 ### 3.3 양식 편집·문서 조판·구조 검사
 
-`nk edit -map edits.json -o filled.hwpx source.hwpx`를 실행한다. JSON의 `replace`는 문구를, `fields`는 `{{이름}}` 꼴 자리표시자를 키로 받는다. 예제는 [README](../README.md#hwp·hwpx-문구와-자리표시자-바꾸기)를 참고한다. 출력 파일을 입력과 다르게 지정한다. 요청한 항목을 모두 찾았을 때 저장한다.
+`nk edit -map edits.json -o filled.hwpx source.hwpx`를 실행한다. JSON은 `replace`, `fields`, `label_cells`, `checkboxes`, `table_rows`, `images`를 받는다. 출력 파일을 입력과 다르게 지정하며 요청한 항목을 모두 찾았을 때 저장한다.
 
-공문(`official`)·요약보고(`summary`)·계획보고(`plan`)를 만들 때는 `nk compose -spec plan.json -o result.hwpx`를 실행한다. 입력 스펙 예제는 `cmd/nk/testdata/compose/`에 있다.
+공문(`official`)·요약보고(`summary`)·계획보고(`plan`)·보도자료(`press`)·회의록(`minutes`)을 만들 때는 `nk compose -spec plan.json -o result.hwpx [-preview ./preview]`를 실행한다. 입력 스펙 예제는 `cmd/nk/testdata/compose/`에 있다.
 
-Go에서는 `narak.ReplaceText`에 문서 바이트와 `[]narak.TextReplacement`를 전달한다. 반환값은 결과 바이트와 입력 순서의 치환 건수다. 조판 생성은 `narak.Compose`·`narak.WriteComposed`를 쓴다. `narak.InspectHWP`, `narak.ValidateHWP`, `nk validate [-json]`은 구조 검사 결과와 페이지·한컴 검토 상태(`not_verified`)를 구분해 반환한다. `nk check`는 추출 글자 수와 표 수를 확인할 때 쓴다.
+오프라인 SVG·PDF 미리보기와 레이아웃 린트는 `nk preview -o ./preview [-pdf result.pdf] [-json] result.hwpx`를 실행한다.
+
+Go에서는 `narak.ReplaceText` 또는 `narak.ApplyFormEdits`로 양식을 편집한다. 조판 생성은 `narak.Compose`·`narak.WriteComposed`, 미리보기는 `narak.AnalyzeLayout`·`narak.RenderPreview`·`narak.WritePreview`를 쓴다. `narak.InspectHWP`, `narak.ValidateHWP`, `nk validate [-json] [-strict]`은 구조 검사·레이아웃 린트와 페이지·한컴 검토 상태(`not_verified`)를 구분해 반환한다. `nk check`는 추출 글자 수와 표 수를 확인할 때 쓴다.
 
 ### 3.4 종료 코드
 
@@ -174,7 +176,11 @@ func WriteMarkdown(dst, md string) error
 func WriteMarkdownWithTemplate(dst, tplPath, md string, vars map[string]string) error
 func Compose(spec ComposeSpec) (*Document, error)
 func WriteComposed(dst string, spec ComposeSpec) error
+func ApplyFormEdits(input []byte, plan FormEditPlan) ([]byte, FormEditSummary, error)
 func InspectHWP(input []byte) (ValidationReport, error)
+func AnalyzeLayout(doc *Document) LayoutReport
+func RenderPreview(doc *Document) ([]string, LayoutReport)
+func WritePreview(outDir, srcPath string) ([]string, LayoutReport, error)
 func CodecFor(pathOrExt string) (Codec, error)
 func Version() string
 ```
