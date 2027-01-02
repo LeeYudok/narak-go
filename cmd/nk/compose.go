@@ -29,6 +29,8 @@ type composeSpecJSON struct {
 	Official    *officialMetaJSON    `json:"official"`
 	Press       *pressMetaJSON       `json:"press"`
 	Minutes     *minutesMetaJSON     `json:"minutes"`
+	Briefing    *briefingMetaJSON    `json:"briefing"`
+	Notice      *noticeMetaJSON      `json:"notice"`
 	Cover       *coverSpecJSON       `json:"cover"`
 	Summary     string               `json:"summary"`
 	Sections    []composeSectionJSON `json:"sections"`
@@ -96,6 +98,21 @@ type minutesMetaJSON struct {
 	Attendees  string   `json:"attendees"`
 	Recorder   string   `json:"recorder"`
 	Approvers  []string `json:"approvers"`
+}
+
+type briefingMetaJSON struct {
+	Department string   `json:"department"`
+	Contact    string   `json:"contact"`
+	Highlights []string `json:"highlights"`
+}
+
+type noticeMetaJSON struct {
+	Kind     string `json:"kind"`
+	Target   string `json:"target"`
+	Schedule string `json:"schedule"`
+	Location string `json:"location"`
+	Contact  string `json:"contact"`
+	Issuer   string `json:"issuer"`
 }
 
 type composeImageJSON struct {
@@ -214,6 +231,23 @@ func (d composeSpecJSON) toSpec(baseDir string) (narak.ComposeSpec, error) {
 			Attendees:  d.Minutes.Attendees,
 			Recorder:   d.Minutes.Recorder,
 			Approvers:  d.Minutes.Approvers,
+		}
+	}
+	if d.Briefing != nil {
+		spec.Briefing = &narak.BriefingMeta{
+			Department: d.Briefing.Department,
+			Contact:    d.Briefing.Contact,
+			Highlights: d.Briefing.Highlights,
+		}
+	}
+	if d.Notice != nil {
+		spec.Notice = &narak.NoticeMeta{
+			Kind:     d.Notice.Kind,
+			Target:   d.Notice.Target,
+			Schedule: d.Notice.Schedule,
+			Location: d.Notice.Location,
+			Contact:  d.Notice.Contact,
+			Issuer:   d.Notice.Issuer,
 		}
 	}
 	if d.Cover != nil {

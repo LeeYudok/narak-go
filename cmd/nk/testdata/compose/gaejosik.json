@@ -1,0 +1,32 @@
+{
+  "preset": "gaejosik",
+  "title": "2027년 상반기 문서 자동화 추진 계획",
+  "subtitle": "개조식 보고서 샘플",
+  "org": "디지털전환추진단",
+  "summary": "순수 Go 기반 오피스 변환 엔진 고도화로 폐쇄망 문서 처리 시간을 단축합니다.",
+  "sections": [
+    {
+      "heading": "추진 배경",
+      "blocks": [
+        { "kind": "list", "level": 0, "items": ["폐쇄망 환경에서 외부 의존성 없는 변환기 필요"] },
+        { "kind": "list", "level": 1, "items": ["단일 정적 바이너리 배포로 운영 부담 축소"] },
+        { "kind": "list", "level": 2, "items": ["HWP·HWPX·PDF·EML 통합 지원"] }
+      ]
+    },
+    {
+      "heading": "세부 일정",
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "headers": ["단계", "기간", "산출물"],
+            "rows": [
+              ["설계", "1월", "표준 명세서"],
+              ["구현", "2월", "통합 바이너리"]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

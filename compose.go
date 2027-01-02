@@ -15,6 +15,8 @@ type (
 	OfficialMeta   = docir.OfficialMeta
 	PressMeta      = docir.PressMeta
 	MinutesMeta    = docir.MinutesMeta
+	BriefingMeta   = docir.BriefingMeta
+	NoticeMeta     = docir.NoticeMeta
 	ComposeImage   = docir.ComposeImage
 	CoverSpec      = docir.CoverSpec
 	KeyValue       = docir.KeyValue
@@ -32,6 +34,9 @@ const (
 	PresetPlan     = docir.PresetPlan
 	PresetPress    = docir.PresetPress
 	PresetMinutes  = docir.PresetMinutes
+	PresetGaejosik = docir.PresetGaejosik
+	PresetBriefing = docir.PresetBriefing
+	PresetNotice   = docir.PresetNotice
 
 	ComposeErrInvalidPreset   = docir.ComposeErrInvalidPreset
 	ComposeErrMissingRequired = docir.ComposeErrMissingRequired

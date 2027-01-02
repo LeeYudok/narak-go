@@ -82,7 +82,7 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 
 func TestAllFivePresetsStrictValidateAndPreview(t *testing.T) {
 	dir := t.TempDir()
-	for _, preset := range []string{"official", "summary", "plan", "press", "minutes"} {
+	for _, preset := range []string{"official", "summary", "plan", "press", "minutes", "gaejosik", "briefing", "notice"} {
 		t.Run(preset, func(t *testing.T) {
 			specPath := filepath.Join("testdata", "compose", preset+".json")
 			outPath := filepath.Join(dir, preset+".hwpx")
@@ -94,10 +94,10 @@ func TestAllFivePresetsStrictValidateAndPreview(t *testing.T) {
 			if err := runValidate([]string{"-strict", outPath}); err != nil {
 				t.Fatalf("validate -strict %s: %v", preset, err)
 			}
-			if err := runPreview([]string{"-o", prevDir, "-pdf", pdfPath, outPath}); err != nil {
+			if err := runPreview([]string{"-o", prevDir, "-png", "-pdf", pdfPath, outPath}); err != nil {
 				t.Fatalf("preview %s: %v", preset, err)
 			}
-			for _, f := range []string{filepath.Join(prevDir, "page-01.svg"), filepath.Join(prevDir, "index.html"), pdfPath} {
+			for _, f := range []string{filepath.Join(prevDir, "page-01.svg"), filepath.Join(prevDir, "page-01.png"), filepath.Join(prevDir, "index.html"), pdfPath} {
 				info, err := os.Stat(f)
 				if err != nil || info.Size() == 0 {
 					t.Fatalf("expected non-empty output %s: err=%v", f, err)
