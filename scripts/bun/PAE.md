@@ -6,8 +6,7 @@
 bun run ./scripts/bun/pae.ts
 ```
 
-Go, Bun, 경합 검사를 지원하는 C 컴파일러, `scripts/check-agents-yaml.sh`가 사용하는
-셸과 PyYAML이 필요합니다. 크로스 빌드에는 외부 Go 모듈이나 CGO를 사용하지 않습니다.
+Go, Bun, 경합 검사를 지원하는 C 컴파일러가 필요합니다. 크로스 빌드에는 외부 Go 모듈이나 CGO를 사용하지 않습니다.
 커버리지는 HWP·HWP 3.0·HWPX·문서 IR·포맷 감지 패키지의 실측치를 기록합니다.
 
 ## 100점 판정

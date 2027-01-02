@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> **기계 판독용 정보는 `AGENTS.yaml`** — 구성요소 그래프(`nodes`/`edges`), `commands`, `env_keys`, `policies`, `known_issues` 등. 작업 전 이 파일을 먼저 읽고, 구성요소·경로·명령·환경변수가 바뀌면 이 문서와 **함께** 갱신한다. 두 파일이 어긋나면 실제 코드·파일시스템을 확인해 둘 다 고친다. 고친 뒤엔 `scripts/check-agents-yaml.sh` 로 검증한다. 날짜·버전 값은 항상 따옴표로 감싼다. 문서 현행화는 `dok3-docs-sync` 를 쓴다.
+> **기계 판독용 정보는 `AGENTS.yaml`** — 구성요소 그래프(`nodes`/`edges`), `commands`, `env_keys`, `policies`, `known_issues` 등. 작업 전 이 파일을 먼저 읽고, 구성요소·경로·명령·환경변수가 바뀌면 이 문서와 **함께** 갱신한다. 두 파일이 어긋나면 실제 코드·파일시스템을 확인해 둘 다 고친다. 고친 뒤엔 `bun run ./scripts/bun/check-agents-yaml.ts` 로 검증한다. 날짜·버전 값은 항상 따옴표로 감싼다. 문서 현행화는 `dok3-docs-sync` 를 쓴다.
 
 이 저장소(`narak-go`)에서 작업하는 모든 에이전트와 개발자는 아래 개발 표준을 반드시 준수한다.
 

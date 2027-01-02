@@ -133,7 +133,7 @@ async function runPAE(options: Options): Promise<Result[]> {
   try {
     await stage("gate", "기존 오프라인 PAE", [["go", "run", "./scripts/go/buildcheck"]]);
     await stage("race", "전체 데이터 경합 검사", [["go", "test", "-race", "-count=1", "./..."]], { CGO_ENABLED: "1" });
-    await stage("agents", "AGENTS.yaml 검증", [["sh", "scripts/check-agents-yaml.sh"]]);
+    await stage("agents", "AGENTS.yaml 검증", [[process.execPath, "scripts/bun/check-agents-yaml.ts"]]);
     await stage("coverage", "핵심 패키지 커버리지 기록", [[
       "go", "test", "-cover", "-count=1", "./internal/hwp", "./internal/hwp3",
       "./internal/hwpx", "./internal/docir", "./internal/detect",

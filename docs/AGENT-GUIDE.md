@@ -345,7 +345,7 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 ./scripts/buildcheck.sh
 
 # 3. AGENTS.md 와 AGENTS.yaml 동기화 검증 (구성요소·경로·명령 변경 시)
-./scripts/check-agents-yaml.sh
+bun run ./scripts/bun/check-agents-yaml.ts
 ```
 
 빠른 반복 개발 중에는 `go run ./scripts/go/buildcheck -skip-test -skip-mutation`을 쓸 수 있다. 커밋 전에는 반드시 전체 게이트를 통과해야 한다.
