@@ -182,7 +182,7 @@ func WriteFile(path string, doc *docir.Document) error {
 
 // WriteMarkdownFile converts Markdown to IR and writes an .hwpx file.
 func WriteMarkdownFile(path, md string) error {
-	return WriteFile(path, docir.FromMarkdown(md))
+	return WriteFile(path, docir.FromStyledMarkdown(md))
 }
 
 type binItem struct {

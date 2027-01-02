@@ -142,7 +142,19 @@ func Write(dst string, doc *Document) error {
 // WriteMarkdown parses Markdown text and writes it to dst in the format
 // determined by dst's extension (.hwp, .hwpx, .hml, .docx, .rtf, .odt, .md).
 func WriteMarkdown(dst, md string) error {
+	if isHWPOutput(dst) {
+		return Write(dst, docir.FromStyledMarkdown(md))
+	}
 	return Write(dst, docir.FromMarkdown(md))
+}
+
+func isHWPOutput(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".hwp", ".hwt", ".hwpx", ".hwtx":
+		return true
+	default:
+		return false
+	}
 }
 
 // WriteMarkdownWithTemplate parses Markdown text and merges it into the HWPX
@@ -155,7 +167,7 @@ func WriteMarkdownWithTemplate(dst, tplPath, md string, vars map[string]string) 
 	if err != nil {
 		return fmt.Errorf("read template %s: %w", tplPath, err)
 	}
-	out, err := hwpx.MergeTemplate(tplBytes, docir.FromMarkdown(md), vars)
+	out, err := hwpx.MergeTemplate(tplBytes, docir.FromStyledMarkdown(md), vars)
 	if err != nil {
 		return err
 	}
@@ -164,6 +176,14 @@ func WriteMarkdownWithTemplate(dst, tplPath, md string, vars map[string]string) 
 
 // Convert reads src and writes it to dst in dst's target format.
 func Convert(src, dst string) error {
+	ext := strings.ToLower(filepath.Ext(src))
+	if isHWPOutput(dst) && (ext == ".md" || ext == ".markdown") {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", src, err)
+		}
+		return WriteMarkdown(dst, string(b))
+	}
 	if strings.EqualFold(filepath.Ext(src), ".hwp") && strings.EqualFold(filepath.Ext(dst), ".hwpx") {
 		b, err := os.ReadFile(src)
 		if err != nil {
