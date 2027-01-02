@@ -1,7 +1,7 @@
 # Machine-readable companion to AGENTS.md: component graph, commands, policies.
 # Never put secret values here - only file paths and environment KEY NAMES.
 # Quote every date/version ('2026-01-31', '1.10') so YAML does not convert its type.
-# After editing, run: scripts/check-agents-yaml.sh
+# After editing, run: bun run ./scripts/bun/check-agents-yaml.ts
 schema_version: '1.0'
 
 meta:
@@ -32,7 +32,7 @@ environments:
 
 nodes:
 # Library entry points
-- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor, ReplaceText, ValidateHWP)', path: narak.go, area: core}
+- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor, Compose, WriteComposed, ReplaceText, InspectHWP, ValidateHWP)', path: narak.go, area: core}
 - {id: narakconvert, type: go-package, label: 'Backward-compatible convert wrapper', path: narakconvert, area: core}
 # Core engine
 - {id: docir, type: go-package, label: 'Shared Document IR, Codec interface, helpers, VerifyRoundTrip', path: internal/docir, area: core}
@@ -52,7 +52,7 @@ nodes:
 - {id: filedel, type: go-package, label: 'MCP file delete server', path: internal/filedel, area: adapter}
 - {id: gitea-client, type: go-package, label: 'Gitea API client', path: internal/gitea, area: adapter}
 # Tools (any std package)
-- {id: nk, type: go-binary, label: 'Unified CLI: convert | classify | detect | check | edit | validate | version', path: cmd/nk, area: tool}
+- {id: nk, type: go-binary, label: 'Unified CLI: convert | classify | detect | check | edit | compose | validate | version', path: cmd/nk, area: tool}
 - {id: mcp-convert, type: go-binary, label: 'stdio MCP convert server; tool-call log on stderr', path: cmd/mcp-convert, area: tool}
 - {id: mcp-filedel, type: go-binary, label: 'stdio MCP file delete server', path: cmd/mcp-filedel, area: tool}
 - {id: convert-all, type: go-binary, label: 'Batch convert with report', path: cmd/convert-all, area: tool}
@@ -67,6 +67,7 @@ nodes:
 - {id: pae-suite, type: go-package, label: 'PAE corpus, roundtrip, and performance regression tests', path: scripts/go/pae, area: tool}
 - {id: quality, type: go-binary, label: 'Scores nk Markdown per document format against independent reference text, and checks that form values sit under their headings', path: scripts/go/quality, area: tool}
 - {id: pae-bun, type: bun-script, label: 'Extended PAE gate runner (buildcheck, race, corpus, benchmarks)', path: scripts/bun/pae.ts, area: tool}
+- {id: check-agents-yaml, type: bun-script, label: 'Validates AGENTS.yaml structure, quoting, graph integrity, and paths via Bun.YAML', path: scripts/bun/check-agents-yaml.ts, area: tool}
 - {id: build-nk, type: go-binary, label: 'Builds nk binary with embedded version and Windows resource metadata', path: scripts/go/build-nk, area: tool}
 - {id: privacy-hook, type: bun-script, label: 'pre-commit/pre-push secret scan via dok3-privacy-gate; blocks candidates on added lines only; reviewed binaries pass by SHA-256 allow list', path: scripts/bun/privacy-hook.ts, area: tool}
 # External
@@ -120,6 +121,7 @@ edges:
 - {from: buildcheck, to: rulecheck, rel: runs}
 - {from: pae-suite, to: narak, rel: imports}
 - {from: pae-bun, to: buildcheck, rel: runs}
+- {from: pae-bun, to: check-agents-yaml, rel: runs}
 - {from: pae-bun, to: pae-suite, rel: runs}
 - {from: build-nk, to: nk, rel: builds}
 
@@ -142,14 +144,15 @@ commands:
     convert_verbose: 'nk -v -o ./out ./docs'
     md_to_hwpx: 'nk convert -t out.hwpx in.md'
     edit_hwp: 'nk edit -map edits.json -o result.hwpx template.hwpx'
-    validate_hwp: 'nk validate result.hwpx'
+    compose_hwp: 'nk compose -spec plan.json -o result.hwpx'
+    validate_hwp: 'nk validate [-json] result.hwpx'
     md_to_report_hwpx: 'nk convert -t out.hwpx -rewrite report -llm-url <base>/v1 -llm-model <model> -llm-md out.llm.md in.md'
     rewrite_bench: 'go run ./cmd/rewritebench run -src in.md -out bench -url <base>/v1 -prompt v3=report-plain -models m1,m2 && go run ./cmd/rewritebench score -src in.md bench/*.md'
     batch_convert: 'go run ./scripts/go/convert -root samples-docs -out output-md'
     quality: 'go run ./scripts/go/quality -root <corpus dir> -worst 5'
     hwpview: 'go run ./cmd/hwpview -rhwp <rhwp>/pkg [-dir <read-only samples>]  # http://127.0.0.1:8790, drag files to upload'
   checks:
-    agents_yaml: scripts/check-agents-yaml.sh
+    agents_yaml: 'bun run ./scripts/bun/check-agents-yaml.ts'
     install_privacy_hooks: scripts/install-privacy-hooks.sh
     privacy_hook_test: 'bun test scripts/bun/privacy-hook.test.ts'
     bump_version: 'bun run ./scripts/bun/bump-version.ts patch'
@@ -173,7 +176,7 @@ policies:
 - {id: evaluator-independence, rule: 'Gate files (scripts/go/rulecheck, scripts/go/buildcheck, AGENTS.md, .gitlab-ci.yml) change only when an issue asks; a human reviews and merges', source: 'AGENTS.md §5'}
 - {id: baseline-frozen, rule: 'rulecheck baseline only shrinks (NEW, STALE, GROWN fail)', source: scripts/go/rulecheck/baseline.list}
 - {id: privacy-binary-allow, rule: 'Binary files pass the privacy hook only when listed with a matching SHA-256 in scripts/privacy-binary-allow.list after a human review; never bypass with --no-verify', source: scripts/privacy-binary-allow.list}
-- {id: agents-yaml-sync, rule: 'Update AGENTS.md and AGENTS.yaml together when components, paths, commands or env keys change; run scripts/check-agents-yaml.sh', source: AGENTS.md}
+- {id: agents-yaml-sync, rule: 'Update AGENTS.md and AGENTS.yaml together when components, paths, commands or env keys change; run bun run ./scripts/bun/check-agents-yaml.ts', source: AGENTS.md}
 
 known_issues: []
 

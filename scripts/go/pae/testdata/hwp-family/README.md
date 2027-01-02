@@ -98,6 +98,16 @@ macOS 27.2.1의 한컴오피스 한글 12.30.0에서 원본과 직접 변환본�
 | 그림 배치 | 기준 `test-image.hwpx` | `4405f89db156da688d1a10ae0c0829f0159ad24ad4ad5e083902577a8304338a` |
 | 그림 배치 | HWP→HWPX 변환본 (`2fed253`) | `c062810e3f1337fb946427a4c3ee04686e01dcbaa8fb62ce6bb574bb6a74abe6` |
 
+## 문서 제작(공문·요약보고·계획보고) 구조 검사 및 한컴 확인 범위
+
+`cmd/nk/testdata/compose/`의 3종 픽스처(`official.json`, `summary.json`, `plan.json`)로 `nk compose`·`narak.Compose`·`narak.WriteComposed`를 검증한다.
+
+- **오프라인 구조 검사 및 라운드트립(통과)**: `go test ./internal/docir -run TestCompose && go test . -run 'TestCompose|TestInspectHWP' && go test ./cmd/nk -run 'TestCompose|TestValidate'`
+  - 공문·요약보고·계획보고 3종 모두 `docir.VerifyRoundTrip(hwpx.Codec{}, doc)` 통과
+  - `.hwpx`·`.hwp` 산출물 생성 후 `narak.InspectHWP` 및 `nk validate -json` 구조 검사(`structure.ok: true`) 통과
+  - 계획보고 HWPX에서 표지 `hp:pageHiding`, 본문 `pageBreak="1"`, `hp:pageNum`, `hp:header`, `hp:footer`, 병합 셀(`colSpan`, `rowSpan`), `<hh:bold/>` XML 확인
+- **한컴오피스 한글 실기 검토(미확인)**: 위 3종 산출물은 아직 실제 한컴오피스 한글에서 열어 쪽수·표 배치·줄바꿈을 대조하지 않았다. `narak.InspectHWP`와 `nk validate -json`도 이를 `page_review: not_verified`, `hancom_compat: not_verified`로 구분해 출력한다.
+
 ## 웹 뷰어로 원본·변환본 대조
 
 `cmd/hwpview`는 변환 기능을 고치면서 결과를 바로 보는 로컬 개발 도구다.

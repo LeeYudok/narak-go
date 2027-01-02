@@ -40,6 +40,7 @@ Commands:
   detect, d    Probe file format by content (tab-separated output)
   check, k     Check conversion quality (chars, tables, scanned detection)
   edit         Replace text and placeholders in HWP or HWPX
+  compose      Compose official, summary, or plan HWP/HWPX from JSON spec
   validate     Check HWP or HWPX document structure
   version      Show version (also --version)
   help         Show this help

@@ -103,11 +103,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `-llm-md FILE` | 없음 | `-rewrite` 실행 시 LLM이 반환한 마크다운 원문을 검토용으로 별도 저장한다. |
 | `-template FILE` | 없음 | `-t`에서 HWPX 표지·머리말 양식을 지정한다. `-template-fill`을 더하면 `{{slot}}`을 LLM JSON으로 채운다. |
 
-### 3.3 양식 편집과 구조 검사
+### 3.3 양식 편집·문서 조판·구조 검사
 
 `nk edit -map edits.json -o filled.hwpx source.hwpx`를 실행한다. JSON의 `replace`는 문구를, `fields`는 `{{이름}}` 꼴 자리표시자를 키로 받는다. 예제는 [README](../README.md#hwp·hwpx-문구와-자리표시자-바꾸기)를 참고한다. 출력 파일을 입력과 다르게 지정한다. 요청한 항목을 모두 찾았을 때 저장한다.
 
-Go에서는 `narak.ReplaceText`에 문서 바이트와 `[]narak.TextReplacement`를 전달한다. 반환값은 결과 바이트와 입력 순서의 치환 건수다. `narak.ValidateHWP` 또는 `nk validate`로 구조를 검사한다. `nk check`는 추출 글자 수와 표 수를 확인할 때 쓴다.
+공문(`official`)·요약보고(`summary`)·계획보고(`plan`)를 만들 때는 `nk compose -spec plan.json -o result.hwpx`를 실행한다. 입력 스펙 예제는 `cmd/nk/testdata/compose/`에 있다.
+
+Go에서는 `narak.ReplaceText`에 문서 바이트와 `[]narak.TextReplacement`를 전달한다. 반환값은 결과 바이트와 입력 순서의 치환 건수다. 조판 생성은 `narak.Compose`·`narak.WriteComposed`를 쓴다. `narak.InspectHWP`, `narak.ValidateHWP`, `nk validate [-json]`은 구조 검사 결과와 페이지·한컴 검토 상태(`not_verified`)를 구분해 반환한다. `nk check`는 추출 글자 수와 표 수를 확인할 때 쓴다.
 
 ### 3.4 종료 코드
 
@@ -170,6 +172,9 @@ func Write(dst string, doc *Document) error
 func Convert(src, dst string) error
 func WriteMarkdown(dst, md string) error
 func WriteMarkdownWithTemplate(dst, tplPath, md string, vars map[string]string) error
+func Compose(spec ComposeSpec) (*Document, error)
+func WriteComposed(dst string, spec ComposeSpec) error
+func InspectHWP(input []byte) (ValidationReport, error)
 func CodecFor(pathOrExt string) (Codec, error)
 func Version() string
 ```
@@ -340,7 +345,7 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 ./scripts/buildcheck.sh
 
 # 3. AGENTS.md 와 AGENTS.yaml 동기화 검증 (구성요소·경로·명령 변경 시)
-./scripts/check-agents-yaml.sh
+bun run ./scripts/bun/check-agents-yaml.ts
 ```
 
 빠른 반복 개발 중에는 `go run ./scripts/go/buildcheck -skip-test -skip-mutation`을 쓸 수 있다. 커밋 전에는 반드시 전체 게이트를 통과해야 한다.

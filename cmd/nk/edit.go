@@ -132,23 +132,114 @@ func writeEditedFile(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+type validateJSONFile struct {
+	Path       string               `json:"path"`
+	Structure  validateJSONStruct   `json:"structure"`
+	PageReview validateJSONPageView `json:"page_review"`
+}
+
+type validateJSONStruct struct {
+	OK         bool   `json:"ok"`
+	Format     string `json:"format"`
+	Message    string `json:"message,omitempty"`
+	Sections   int    `json:"sections"`
+	Paragraphs int    `json:"paragraphs"`
+	Tables     int    `json:"tables"`
+	Error      string `json:"error,omitempty"`
+}
+
+type validateJSONPageView struct {
+	Status       string `json:"status"`
+	HancomCompat string `json:"hancom_compat"`
+	Note         string `json:"note"`
+}
+
+type validateJSONReport struct {
+	Files []validateJSONFile `json:"files"`
+}
+
 func runValidate(args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("usage: nk validate <file.hwp|file.hwpx>...")
+	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
+	asJSON := flags.Bool("json", false, "print validation report as JSON separating structure and page review")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() == 0 {
+		return fmt.Errorf("usage: nk validate [-json] <file.hwp|file.hwpx>...")
 	}
 	var failures []error
-	for _, path := range args {
+	var reportJSON validateJSONReport
+	for _, path := range flags.Args() {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			failures = append(failures, err)
+			if *asJSON {
+				reportJSON.Files = append(reportJSON.Files, validateJSONFile{
+					Path: path,
+					Structure: validateJSONStruct{
+						OK:    false,
+						Error: err.Error(),
+					},
+					PageReview: validateJSONPageView{
+						Status:       "not_verified",
+						HancomCompat: "not_verified",
+						Note:         "structure check only; verify page layout and rendering separately",
+					},
+				})
+			}
 			continue
 		}
-		format, err := narak.ValidateHWP(data)
+		rep, err := narak.InspectHWP(data)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("validate %s: %w", path, err))
+			if *asJSON {
+				reportJSON.Files = append(reportJSON.Files, validateJSONFile{
+					Path: path,
+					Structure: validateJSONStruct{
+						OK:     false,
+						Format: rep.Format,
+						Error:  err.Error(),
+					},
+					PageReview: validateJSONPageView{
+						Status:       rep.PageReview,
+						HancomCompat: rep.HancomCompat,
+						Note:         "structure check only; verify page layout and rendering separately",
+					},
+				})
+			}
 			continue
 		}
-		fmt.Printf("OK\t%s\t%s\n", format, path)
+		if *asJSON {
+			reportJSON.Files = append(reportJSON.Files, validateJSONFile{
+				Path: path,
+				Structure: validateJSONStruct{
+					OK:         rep.StructureOK,
+					Format:     rep.Format,
+					Message:    rep.StructureMsg,
+					Sections:   rep.Sections,
+					Paragraphs: rep.Paragraphs,
+					Tables:     rep.Tables,
+				},
+				PageReview: validateJSONPageView{
+					Status:       rep.PageReview,
+					HancomCompat: rep.HancomCompat,
+					Note:         "structure check only; verify page layout and rendering separately",
+				},
+			})
+			continue
+		}
+		fmt.Printf("OK\t%s\tstructure=ok\tsections=%d\tparagraphs=%d\ttables=%d\tpage_review=%s\thancom_compat=%s\t%s\n",
+			rep.Format, rep.Sections, rep.Paragraphs, rep.Tables, rep.PageReview, rep.HancomCompat, path)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(reportJSON); err != nil {
+			return err
+		}
 	}
 	return errors.Join(failures...)
 }

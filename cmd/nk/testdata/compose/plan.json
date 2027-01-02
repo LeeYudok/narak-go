@@ -1,0 +1,68 @@
+{
+  "preset": "plan",
+  "title": "2027년 공공문서 품질 고도화 계획보고",
+  "subtitle": "변환·편집·검증 파이프라인 단계별 추진 계획",
+  "org": "디지털문서지원센터",
+  "author": "문서기술팀",
+  "date": "2027.01.02.",
+  "doc_number": "계획-2027-01",
+  "cover": {
+    "enabled": true,
+    "category": "내부 보고서",
+    "meta": [
+      {"key": "주관 부서", "value": "디지털문서지원센터"},
+      {"key": "작성 일자", "value": "2027.01.02."},
+      {"key": "문서 번호", "value": "계획-2027-01"}
+    ]
+  },
+  "summary": "본 계획은 **표지·본문·표 조판 계약**을 표준화하고, 구조 검사와 실제 한컴 쪽 검토를 분리해 보고 품질을 높이는 것을 목표로 합니다.",
+  "sections": [
+    {
+      "heading": "Ⅰ. 추진 배경 및 목표",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "text": "행정 문서의 **일관된 양식 품질**을 확보하기 위해 입력 계약과 검증 절차를 체계화합니다."
+        },
+        {
+          "kind": "quote",
+          "text": "자동 구조 검사는 **파일 무결성**을 보장하며, 쪽 배치는 실제 한컴 렌더링으로 검증한다."
+        }
+      ]
+    },
+    {
+      "heading": "Ⅱ. 단계별 추진 일정 및 예산",
+      "page_break": true,
+      "blocks": [
+        {
+          "kind": "table",
+          "table": {
+            "caption": "표 1. 단계별 추진 일정 및 소요 예산(안)",
+            "col_weights": [20, 40, 20, 20],
+            "aligns": ["center", "left", "center", "right"],
+            "cells": [
+              {"row": 0, "col": 0, "text": "단계", "bold": true, "align": "center", "bg_color": "#D9E2F3"},
+              {"row": 0, "col": 1, "text": "추진 과제", "bold": true, "align": "center", "bg_color": "#D9E2F3"},
+              {"row": 0, "col": 2, "text": "일정", "bold": true, "align": "center", "bg_color": "#D9E2F3"},
+              {"row": 0, "col": 3, "text": "예산(천원)", "bold": true, "align": "center", "bg_color": "#D9E2F3"},
+              {"row": 1, "col": 0, "row_span": 2, "text": "1단계", "bold": true, "align": "center", "vert_align": "center"},
+              {"row": 1, "col": 1, "text": "**조판 계약** 정의 및 구현"},
+              {"row": 1, "col": 2, "text": "1분기", "align": "center"},
+              {"row": 1, "col": 3, "text": "10,000", "align": "right"},
+              {"row": 2, "col": 1, "text": "구조 검사·검토 상태 분리"},
+              {"row": 2, "col": 2, "text": "1분기", "align": "center"},
+              {"row": 2, "col": 3, "text": "5,000", "align": "right"},
+              {"row": 3, "col": 0, "col_span": 3, "text": "합계", "bold": true, "align": "center", "bg_color": "#F2F5F9"},
+              {"row": 3, "col": 3, "text": "15,000", "bold": true, "align": "right", "bg_color": "#F2F5F9"}
+            ]
+          }
+        },
+        {
+          "kind": "code",
+          "lang": "sh",
+          "text": "nk compose -spec plan.json -o result.hwpx\nnk validate -json result.hwpx"
+        }
+      ]
+    }
+  ]
+}

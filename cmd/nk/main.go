@@ -27,6 +27,8 @@ func main() {
 		err = runCheck(os.Args[2:])
 	case "edit":
 		err = runEdit(os.Args[2:])
+	case "compose":
+		err = runCompose(os.Args[2:])
 	case "validate":
 		err = runValidate(os.Args[2:])
 	case "version", "--version":

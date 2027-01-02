@@ -39,7 +39,7 @@ narak-go/
 ├── narak.go               # 외부 공개 진입점 API
 ├── narakconvert/          # 하위 호환 변환 래퍼
 ├── cmd/
-│   ├── nk/                # 통합 CLI (`nk convert|classify|detect|check|edit|validate|version`)
+│   ├── nk/                # 통합 CLI (`nk convert|classify|detect|check|edit|compose|validate|version`)
 │   ├── internal/          # CLI 전용 공통 패키지 (archive, frontmatter, imgocr, ole, rewrite)
 │   ├── convert-all/       # 일괄 변환 리포트 CLI
 │   ├── rewritebench/      # `-rewrite` 프롬프트·모델 비교/채점 CLI
@@ -199,7 +199,22 @@ nk validate 결과.hwpx
 
 - 출력은 입력과 다른 파일로 지정한다. HWPX는 바뀐 구역의 XML만 고치고 다른 본문·글꼴·이미지 엔트리의 압축 데이터를 보존한다. 바뀐 문단의 줄 배치 캐시와 이전 미리보기는 제거한다.
 - HWP 5.x는 문단·표에서 지원하는 텍스트를 바꾼 뒤 새 HWP 바이너리를 쓴다. 복잡한 개체와 쪽 배치의 보존 범위는 입력에 따라 달라진다.
-- `nk validate`는 HWP 읽기, HWPX 필수 엔트리·매니페스트 참조·XML 구조를 검사한다. 실제 쪽 배치는 한글에서 확인한다.
+- `nk validate [-json]`는 HWP 읽기, HWPX 필수 엔트리·매니페스트 참조·XML 구조를 검사하며 페이지·한컴 검토 상태(`not_verified`)와 구분해 표시한다. 실제 쪽 배치는 한글에서 확인한다.
+
+### 공문·요약보고·계획보고 만들기 (`nk compose`)
+
+```bash
+nk compose -spec plan.json -o 결과.hwpx
+nk validate -json 결과.hwpx
+```
+
+`preset` 값으로 공문(`official`), 요약보고(`summary`), 계획보고(`plan`) 조판 계약을 고른다. JSON 스펙은 `title`, `org`, `author`, `date`, `page`, `official`, `cover`, `summary`, `sections`(`heading`, `page_break`, `blocks`: `paragraph`·`heading`·`list`·`quote`·`code`·`callout`·`table`·`page_break`)를 받으며 알 수 없는 필드는 거부한다.
+
+- **공문(`official`)**: 기관명, 수신·경유·제목 표, 본문, 붙임·`끝.`·발신명의·시행/연락처/공개구분을 배치한다. 쪽번호는 기본적으로 끈다.
+- **요약보고(`summary`)**: 상단 배너, 핵심 요약 콜아웃, 본문 섹션·표, 머리말과 쪽번호를 배치한다. 표지는 `cover.enabled: true`일 때만 넣는다.
+- **계획보고(`plan`)**: 전용 표지(머리말·꼬리말·쪽번호 숨김) 뒤에 새 쪽으로 본문을 시작하며, 병합 셀·열 비율·머리말·꼬리말·쪽번호를 지원한다.
+- 샘플 입력은 `cmd/nk/testdata/compose/`(`official.json`, `summary.json`, `plan.json`)에 있다.
+- Go API는 `narak.Compose`, `narak.WriteComposed`, `narak.InspectHWP`를 쓴다.
 
 ### 마크다운으로 문서 만들기 (`-t`)
 
@@ -214,7 +229,7 @@ nk validate 결과.hwpx
 | 표(GFM) | 표 | 실선 테두리 |
 
 - 문서 첫 줄의 앞머리(`+++` TOML, `---` YAML)와 구분선(`---`, `***`)은 본문에 넣지 않는다.
-- 줄마다 문단 하나다. 굵게·기울임·인라인 코드 같은 줄 안 서식은 아직 해석하지 않고 글자 그대로 둔다.
+- 줄마다 문단 하나다. HWP·HWPX 출력에서는 문단과 표 셀의 `**굵게**`를 실제 굵게 글자 서식으로 저장하고, 코드 블록·인라인 코드·이스케이프 표기는 글자 그대로 둔다.
 - LLM 재구성은 아래 `-rewrite` 를 본다.
 - 위 스타일로 만든 HWPX 를 `nk convert -t out.md in.hwpx` 로 되돌리면 제목 수준·목록 깊이·인용·코드를 되살린다(`-o` 디렉터리 변환은 아직 본문으로 읽는다). 다른 프로그램이 만든 HWPX 의 스타일은 본문으로 읽는다.
 
