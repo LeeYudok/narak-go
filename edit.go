@@ -13,6 +13,55 @@ import (
 // TextReplacement replaces literal text within a paragraph.
 type TextReplacement = docir.TextReplacement
 
+// Advanced form edit contract types re-exported from docir.
+type (
+	FormEditPlan    = docir.FormEditPlan
+	LabelCellEdit   = docir.LabelCellEdit
+	CheckboxEdit    = docir.CheckboxEdit
+	TableRowEdit    = docir.TableRowEdit
+	ImageInsertEdit = docir.ImageInsertEdit
+	FormEditSummary = docir.FormEditSummary
+	FormEditError   = docir.FormEditError
+	FormEditErrKind = docir.FormEditErrKind
+)
+
+const (
+	FormEditErrInvalid         = docir.FormEditErrInvalid
+	FormEditErrNotFound        = docir.FormEditErrNotFound
+	FormEditErrUnsafeRowDelete = docir.FormEditErrUnsafeRowDelete
+)
+
+// ApplyFormEdits applies text replacements, label-cell fills, checkbox toggles,
+// table row edits, and inline image insertions to an HWP 5.x or HWPX document.
+// For HWPX, untouched ZIP entries are copied byte-identically.
+func ApplyFormEdits(input []byte, plan FormEditPlan) ([]byte, FormEditSummary, error) {
+	var summary FormEditSummary
+	if err := docir.ValidateFormEditPlan(plan); err != nil {
+		return nil, summary, err
+	}
+	format, err := readEditFormat(input)
+	if err != nil {
+		return nil, summary, err
+	}
+	if format == detect.FormatHWPX {
+		return hwpx.ApplyFormEdits(input, plan)
+	}
+	if format != detect.FormatHWP {
+		return nil, summary, fmt.Errorf("narak: %s is read-only for form edits", format)
+	}
+	codec := hwp.Codec{}
+	doc, err := codec.Decode(input)
+	if err != nil {
+		return nil, summary, err
+	}
+	summary, err = docir.ApplyFormEditsToDocument(doc, plan)
+	if err != nil {
+		return nil, summary, err
+	}
+	result, err := codec.Encode(doc)
+	return result, summary, err
+}
+
 // ReplaceText returns an edited HWP 5.x or HWPX document and its match counts.
 // All requested replacements must match before any document is returned.
 func ReplaceText(input []byte, changes []TextReplacement) ([]byte, []int, error) {

@@ -16,23 +16,53 @@ import (
 )
 
 type editSpec struct {
-	Replace map[string]string `json:"replace"`
-	Fields  map[string]string `json:"fields"`
+	Replace    map[string]string   `json:"replace"`
+	Fields     map[string]string   `json:"fields"`
+	LabelCells []labelCellEditJSON `json:"label_cells"`
+	Checkboxes []checkboxEditJSON  `json:"checkboxes"`
+	TableRows  []tableRowEditJSON  `json:"table_rows"`
+	Images     []imageEditJSON     `json:"images"`
 }
 
-func readEditSpec(path string) ([]narak.TextReplacement, error) {
+type labelCellEditJSON struct {
+	Label      string `json:"label"`
+	Value      string `json:"value"`
+	Direction  string `json:"direction"`
+	Occurrence int    `json:"occurrence"`
+}
+
+type checkboxEditJSON struct {
+	Label   string `json:"label"`
+	Checked bool   `json:"checked"`
+}
+
+type tableRowEditJSON struct {
+	TableIndex  int        `json:"table_index"`
+	MatchHeader string     `json:"match_header"`
+	AppendRows  [][]string `json:"append_rows"`
+	DeleteRows  []int      `json:"delete_rows"`
+}
+
+type imageEditJSON struct {
+	Marker   string  `json:"marker"`
+	Path     string  `json:"path"`
+	WidthMM  float64 `json:"width_mm"`
+	HeightMM float64 `json:"height_mm"`
+}
+
+func readEditPlan(path string) (narak.FormEditPlan, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return narak.FormEditPlan{}, err
 	}
 	var spec editSpec
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&spec); err != nil {
-		return nil, fmt.Errorf("edit map: %w", err)
+		return narak.FormEditPlan{}, fmt.Errorf("edit map: %w", err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("edit map: expected a single JSON object")
+		return narak.FormEditPlan{}, fmt.Errorf("edit map: expected a single JSON object")
 	}
 	replacements := make([]narak.TextReplacement, 0, len(spec.Replace)+len(spec.Fields))
 	for key, value := range spec.Replace {
@@ -40,12 +70,58 @@ func readEditSpec(path string) ([]narak.TextReplacement, error) {
 	}
 	for key, value := range spec.Fields {
 		if key == "" {
-			return nil, fmt.Errorf("edit map: empty field name")
+			return narak.FormEditPlan{}, fmt.Errorf("edit map: empty field name")
 		}
 		replacements = append(replacements, narak.TextReplacement{Find: "{{" + key + "}}", With: value})
 	}
 	sort.Slice(replacements, func(i, j int) bool { return replacements[i].Find < replacements[j].Find })
-	return replacements, nil
+
+	plan := narak.FormEditPlan{Replacements: replacements}
+	for _, lc := range spec.LabelCells {
+		plan.LabelCells = append(plan.LabelCells, narak.LabelCellEdit{
+			Label:      lc.Label,
+			Value:      lc.Value,
+			Direction:  lc.Direction,
+			Occurrence: lc.Occurrence,
+		})
+	}
+	for _, cb := range spec.Checkboxes {
+		plan.Checkboxes = append(plan.Checkboxes, narak.CheckboxEdit{
+			Label:   cb.Label,
+			Checked: cb.Checked,
+		})
+	}
+	for _, tr := range spec.TableRows {
+		plan.TableRows = append(plan.TableRows, narak.TableRowEdit{
+			TableIndex:  tr.TableIndex,
+			MatchHeader: tr.MatchHeader,
+			AppendRows:  tr.AppendRows,
+			DeleteRows:  tr.DeleteRows,
+		})
+	}
+	baseDir := filepath.Dir(path)
+	for _, im := range spec.Images {
+		if strings.TrimSpace(im.Path) == "" {
+			return narak.FormEditPlan{}, fmt.Errorf("edit map: image path is required for marker %q", im.Marker)
+		}
+		imgPath := im.Path
+		if !filepath.IsAbs(imgPath) {
+			imgPath = filepath.Join(baseDir, imgPath)
+		}
+		imgBytes, err := os.ReadFile(imgPath)
+		if err != nil {
+			return narak.FormEditPlan{}, fmt.Errorf("edit map: read image %s: %w", imgPath, err)
+		}
+		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(imgPath)), ".")
+		plan.Images = append(plan.Images, narak.ImageInsertEdit{
+			Marker:   im.Marker,
+			Format:   ext,
+			Data:     imgBytes,
+			WidthMM:  im.WidthMM,
+			HeightMM: im.HeightMM,
+		})
+	}
+	return plan, nil
 }
 
 func runEdit(args []string) error {
@@ -76,11 +152,11 @@ func runEdit(args []string) error {
 	if err := requireSeparateOutput(input, *output); err != nil {
 		return err
 	}
-	replacements, err := readEditSpec(*mapPath)
+	plan, err := readEditPlan(*mapPath)
 	if err != nil {
 		return err
 	}
-	result, counts, err := narak.ReplaceText(data, replacements)
+	result, summary, err := narak.ApplyFormEdits(data, plan)
 	if err != nil {
 		return err
 	}
@@ -90,10 +166,7 @@ func runEdit(args []string) error {
 	if err := writeEditedFile(*output, result); err != nil {
 		return err
 	}
-	total := 0
-	for _, count := range counts {
-		total += count
-	}
+	total := summary.Replacements + summary.LabelCells + summary.Checkboxes + summary.RowsAppended + summary.RowsDeleted + summary.ImagesInserted
 	fmt.Printf("edited %d match(es) -> %s\n", total, *output)
 	return nil
 }
