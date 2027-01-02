@@ -32,7 +32,7 @@ environments:
 
 nodes:
 # Library entry points
-- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor, Compose, WriteComposed, ReplaceText, ApplyFormEdits, InspectHWP, ValidateHWP, AnalyzeLayout, RenderPreview, WritePreview)', path: narak.go, area: core}
+- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor, Compose, WriteComposed, ReplaceText, ApplyFormEdits, InspectHWP, ValidateHWP, AnalyzeLayout, RenderPreview, RenderPreviewPNGs, WritePreview, WritePreviewPNGs)', path: narak.go, area: core}
 - {id: narakconvert, type: go-package, label: 'Backward-compatible convert wrapper', path: narakconvert, area: core}
 # Core engine
 - {id: docir, type: go-package, label: 'Shared Document IR, Codec interface, helpers, VerifyRoundTrip', path: internal/docir, area: core}
@@ -148,7 +148,7 @@ commands:
     md_to_hwpx: 'nk convert -t out.hwpx in.md'
     edit_hwp: 'nk edit -map edits.json -o result.hwpx template.hwpx'
     compose_hwp: 'nk compose -spec plan.json -o result.hwpx [-preview ./preview]'
-    preview_hwp: 'nk preview -o ./preview [-pdf result.pdf] [-json] result.hwpx'
+    preview_hwp: 'nk preview -o ./preview [-png] [-pdf result.pdf] [-json] result.hwpx'
     validate_hwp: 'nk validate [-json] [-strict] result.hwpx'
     md_to_report_hwpx: 'nk convert -t out.hwpx -rewrite report -llm-url <base>/v1 -llm-model <model> -llm-md out.llm.md in.md'
     rewrite_bench: 'go run ./cmd/rewritebench run -src in.md -out bench -url <base>/v1 -prompt v3=report-plain -models m1,m2 && go run ./cmd/rewritebench score -src in.md bench/*.md'

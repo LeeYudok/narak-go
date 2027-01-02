@@ -32,7 +32,7 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = w
-	perr := runPreview([]string{"-o", previewDir2, "-pdf", pdfPath, "-json", hwpxPath})
+	perr := runPreview([]string{"-o", previewDir2, "-png", "-pdf", pdfPath, "-json", hwpxPath})
 	_ = w.Close()
 	os.Stdout = orig
 	var buf bytes.Buffer
@@ -47,6 +47,12 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 	}
 	if !out.Structure.OK || out.Layout.EstimatedPages < 2 || out.PageReview.Status != "not_verified" {
 		t.Fatalf("unexpected preview output: %+v", out)
+	}
+	if len(out.PNGFiles) < 2 {
+		t.Fatalf("expected png_files in preview JSON, got %+v", out.PNGFiles)
+	}
+	if _, err := os.Stat(filepath.Join(previewDir2, "page-01.png")); err != nil {
+		t.Fatalf("preview PNG missing: %v", err)
 	}
 	if _, err := os.Stat(pdfPath); err != nil {
 		t.Fatalf("preview PDF missing: %v", err)
@@ -76,7 +82,7 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 
 func TestAllFivePresetsStrictValidateAndPreview(t *testing.T) {
 	dir := t.TempDir()
-	for _, preset := range []string{"official", "summary", "plan", "press", "minutes"} {
+	for _, preset := range []string{"official", "summary", "plan", "press", "minutes", "gaejosik", "briefing", "notice"} {
 		t.Run(preset, func(t *testing.T) {
 			specPath := filepath.Join("testdata", "compose", preset+".json")
 			outPath := filepath.Join(dir, preset+".hwpx")
@@ -88,10 +94,10 @@ func TestAllFivePresetsStrictValidateAndPreview(t *testing.T) {
 			if err := runValidate([]string{"-strict", outPath}); err != nil {
 				t.Fatalf("validate -strict %s: %v", preset, err)
 			}
-			if err := runPreview([]string{"-o", prevDir, "-pdf", pdfPath, outPath}); err != nil {
+			if err := runPreview([]string{"-o", prevDir, "-png", "-pdf", pdfPath, outPath}); err != nil {
 				t.Fatalf("preview %s: %v", preset, err)
 			}
-			for _, f := range []string{filepath.Join(prevDir, "page-01.svg"), filepath.Join(prevDir, "index.html"), pdfPath} {
+			for _, f := range []string{filepath.Join(prevDir, "page-01.svg"), filepath.Join(prevDir, "page-01.png"), filepath.Join(prevDir, "index.html"), pdfPath} {
 				info, err := os.Stat(f)
 				if err != nil || info.Size() == 0 {
 					t.Fatalf("expected non-empty output %s: err=%v", f, err)

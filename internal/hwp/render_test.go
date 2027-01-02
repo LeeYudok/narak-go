@@ -133,4 +133,19 @@ func TestPAE_HWP_Render_TextBoxAndNotes_Spec(t *testing.T) {
 			t.Errorf("non-body control %q leaked into Markdown:\n%s", forbidden, out)
 		}
 	}
+
+	// RenderWithOptions(IncludeHeaders: true) includes headers/footers while keeping comments hidden.
+	var mdWithHdr bytes.Buffer
+	if err := RenderWithOptions(&mdWithHdr, &Document{Sections: [][]*Record{{sec0Para}, {sec1Para}}}, RenderOptions{IncludeHeaders: true}); err != nil {
+		t.Fatalf("RenderWithOptions: %v", err)
+	}
+	hdrOut := mdWithHdr.String()
+	for _, want := range []string{"> [머리말] 머리말 텍스트", "> [꼬리말] 꼬리말 텍스트"} {
+		if !strings.Contains(hdrOut, want) {
+			t.Errorf("IncludeHeaders output missing %q:\n%s", want, hdrOut)
+		}
+	}
+	if strings.Contains(hdrOut, "숨은 설명 텍스트") {
+		t.Errorf("hidden comment leaked into IncludeHeaders output:\n%s", hdrOut)
+	}
 }

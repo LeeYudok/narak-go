@@ -98,26 +98,29 @@ macOS 27.2.1의 한컴오피스 한글 12.30.0에서 원본과 직접 변환본�
 | 그림 배치 | 기준 `test-image.hwpx` | `4405f89db156da688d1a10ae0c0829f0159ad24ad4ad5e083902577a8304338a` |
 | 그림 배치 | HWP→HWPX 변환본 (`2fed253`) | `c062810e3f1337fb946427a4c3ee04686e01dcbaa8fb62ce6bb574bb6a74abe6` |
 
-## 문서 제작(공문·요약보고·계획보고·보도자료·회의록) 구조 검사 및 한컴 확인 범위
+## 문서 제작(공문·요약보고·계획보고·보도자료·회의록·개조식·업무보고·통지문) 구조 검사 및 한컴 확인 범위
 
-`cmd/nk/testdata/compose/`의 5종 픽스처(`official.json`, `summary.json`, `plan.json`, `press.json`, `minutes.json`)로 `nk compose`, `nk preview`, `narak.Compose`, `narak.WriteComposed`, `narak.WritePreview`를 검증한다.
+`cmd/nk/testdata/compose/`의 8종 픽스처(`official.json`, `summary.json`, `plan.json`, `press.json`, `minutes.json`, `gaejosik.json`, `briefing.json`, `notice.json`)로 `nk compose`, `nk preview`, `narak.Compose`, `narak.WriteComposed`, `narak.WritePreview`, `narak.WritePreviewPNGs`를 검증한다.
 
 - **오프라인 구조 검사·미리보기·라운드트립(통과)**:
-  - 공문·요약보고·계획보고·보도자료·회의록 5종 모두 `docir.VerifyRoundTrip(hwpx.Codec{}, doc)` 통과
+  - 8종 모두 `docir.VerifyRoundTrip(hwpx.Codec{}, doc)` 통과
   - `.hwpx`·`.hwp` 산출물 생성 후 `narak.InspectHWP`, `nk validate -json -strict` 구조 검사(`structure.ok: true`) 통과
-  - `nk preview -o <dir> -pdf <out.pdf> -json`으로 오프라인 SVG 페이지·HTML 갤러리·PDF 미리보기 생성 및 XML 검증 통과
+  - `nk preview -o <dir> -png -pdf <out.pdf> -json`으로 오프라인 SVG·PNG·HTML 갤러리·PDF 미리보기 생성 및 XML 검증 통과
   - 계획보고 HWPX에서 표지 `hp:pageHiding`, 본문 `pageBreak="1"`, `hp:pageNum`, `hp:header`, `hp:footer`, 병합 셀(`colSpan`, `rowSpan`), `<hh:bold/>` XML 확인
-- **독립 렌더러(`@rhwp/core@0.9.3` WASM) 대조(통과, `1df3be1`)**: `nk compose`로 만든 5종 `.hwpx`가 오류 없이 열리고 렌더링됐으며, `nk preview` 추정 쪽수와 `rhwp` 쪽수가 5종 모두 일치했다.
+- **독립 렌더러(`rhwp v0.9.3`) 대조(통과)**: `nk compose`로 만든 8종 `.hwpx`가 오류 없이 열리고 렌더링됐으며, `nk preview` 추정 쪽수와 `rhwp` 쪽수가 8종 모두 일치했다.
 
 | 프리셋 | `nk preview` 추정 쪽수 | `rhwp` 렌더링 쪽수 | SVG 크기 (바이트) |
 | --- | ---: | ---: | --- |
-| `official` (공문) | 1 | 1 | `157,662` |
-| `summary` (요약보고) | 1 | 1 | `197,541` |
-| `plan` (계획보고) | 3 | 3 | `51,015`, `95,149`, `100,386` |
-| `press` (보도자료) | 1 | 1 | `165,354` |
-| `minutes` (회의록) | 1 | 1 | `147,765` |
+| `official` (공문) | 1 | 1 | `176,725` |
+| `summary` (요약보고) | 1 | 1 | `221,433` |
+| `plan` (계획보고) | 3 | 3 | `57,278`, `107,398`, `108,911` |
+| `press` (보도자료) | 1 | 1 | `186,079` |
+| `minutes` (회의록) | 1 | 1 | `165,116` |
+| `gaejosik` (개조식) | 1 | 1 | `127,142` |
+| `briefing` (업무보고) | 1 | 1 | `116,867` |
+| `notice` (통지문) | 1 | 1 | `114,137` |
 
-- **한컴오피스 한글 실기 검토(미확인)**: 위 5종 산출물은 아직 실제 한컴오피스 한글에서 열어 쪽수·표 배치·줄바꿈을 대조하지 않았다. `narak.InspectHWP`, `nk validate -json`, `nk preview -json`도 이를 `page_review: not_verified`, `hancom_compat: not_verified`로 구분해 출력한다.
+- **한컴오피스 한글 실기 검토(미확인)**: 위 8종 산출물은 아직 실제 한컴오피스 한글에서 열어 쪽수·표 배치·줄바꿈을 대조하지 않았다. `narak.InspectHWP`, `nk validate -json`, `nk preview -json`도 이를 `page_review: not_verified`, `hancom_compat: not_verified`로 구분해 출력한다.
 
 ## 웹 뷰어로 원본·변환본 대조
 

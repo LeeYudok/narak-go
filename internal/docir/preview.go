@@ -551,8 +551,11 @@ func renderPageSVG(pg layoutPage, totalPages int) string {
 		pg.ml, pg.mt, bodyW, max(pg.pageH-pg.mt-pg.mb, 40))
 
 	if pg.header != "" && !pg.headerHidden {
+		hy := max(pg.mt*0.65, 14)
 		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="8" fill="#64748B">%s</text>`+"\n",
-			pg.ml, max(pg.mt*0.65, 14), EscapeXML(pg.header))
+			pg.ml, hy, EscapeXML(pg.header))
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#CBD5E1" stroke-width="0.5"/>`+"\n",
+			pg.ml, hy+4, pg.pageW-pg.mr, hy+4)
 	}
 
 	for _, it := range pg.items {
@@ -568,8 +571,11 @@ func renderPageSVG(pg layoutPage, totalPages int) string {
 	}
 
 	if pg.footer != "" && !pg.footerHidden {
+		fy := pg.pageH - pg.mb*0.45
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#CBD5E1" stroke-width="0.5"/>`+"\n",
+			pg.ml, fy-11, pg.pageW-pg.mr, fy-11)
 		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="8" fill="#64748B">%s</text>`+"\n",
-			pg.ml, pg.pageH-pg.mb*0.45, EscapeXML(pg.footer))
+			pg.ml, fy, EscapeXML(pg.footer))
 	}
 	if pg.pageNum && !pg.pageNumHidden {
 		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="8.5" fill="#475569" text-anchor="middle">- %d / %d -</text>`+"\n",
@@ -623,28 +629,34 @@ func renderParagraphSVG(b *strings.Builder, p *Paragraph, x, y, maxW float64) {
 	if p.Kind == ParaCode {
 		fmt.Fprintf(b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="#F2F2F2"/>`+"\n",
 			x, y, maxW, float64(len(lines))*lineStep+6)
+	} else if p.Kind == ParaQuote {
+		fmt.Fprintf(b, `<rect x="%.1f" y="%.1f" width="2.5" height="%.1f" rx="1" fill="#94A3B8"/>`+"\n",
+			x+2, y+1, max(float64(len(lines))*lineStep-2, sz))
 	}
-	if len(p.Runs) > 0 && len(lines) == 1 {
-		fmt.Fprintf(b, `<text x="%.1f" y="%.1f" font-size="%.1f" text-anchor="%s">`, tx+indentX, y+sz+2, sz, anchor)
-		for _, r := range p.Runs {
-			rw, rs, rf, dec := "normal", "normal", fill, ""
-			if r.CharStyle != nil {
-				if r.CharStyle.Bold {
-					rw = "bold"
+	if len(p.Runs) > 0 {
+		wrappedRuns := wrapRunsByWidth(p.Runs, max(maxW-indentX, 20), sz)
+		for i, rline := range wrappedRuns {
+			fmt.Fprintf(b, `<text x="%.1f" y="%.1f" font-size="%.1f" text-anchor="%s">`, tx+indentX, y+sz+2+float64(i)*lineStep, sz, anchor)
+			for _, r := range rline {
+				rw, rs, rf, dec := weight, style, fill, ""
+				if r.CharStyle != nil {
+					if r.CharStyle.Bold {
+						rw = "bold"
+					}
+					if r.CharStyle.Italic {
+						rs = "italic"
+					}
+					if r.CharStyle.Color != "" {
+						rf = r.CharStyle.Color
+					}
+					if r.CharStyle.Underline {
+						dec = ` text-decoration="underline"`
+					}
 				}
-				if r.CharStyle.Italic {
-					rs = "italic"
-				}
-				if r.CharStyle.Color != "" {
-					rf = r.CharStyle.Color
-				}
-				if r.CharStyle.Underline {
-					dec = ` text-decoration="underline"`
-				}
+				fmt.Fprintf(b, `<tspan font-weight="%s" font-style="%s" fill="%s"%s>%s</tspan>`, rw, rs, EscapeXML(rf), dec, EscapeXML(r.Text))
 			}
-			fmt.Fprintf(b, `<tspan font-weight="%s" font-style="%s" fill="%s"%s>%s</tspan>`, rw, rs, EscapeXML(rf), dec, EscapeXML(r.Text))
+			b.WriteString("</text>\n")
 		}
-		b.WriteString("</text>\n")
 		return
 	}
 	for i, line := range lines {
@@ -655,6 +667,61 @@ func renderParagraphSVG(b *strings.Builder, p *Paragraph, x, y, maxW float64) {
 		fmt.Fprintf(b, `<text x="%.1f" y="%.1f" font-size="%.1f" font-weight="%s" font-style="%s" fill="%s" text-anchor="%s"%s>%s</text>`+"\n",
 			tx+indentX, y+sz+2+float64(i)*lineStep, sz, weight, style, EscapeXML(fill), anchor, dec, EscapeXML(line))
 	}
+}
+
+func wrapRunsByWidth(runs []TextRun, maxW, fontSize float64) [][]TextRun {
+	if len(runs) == 0 {
+		return nil
+	}
+	var lines [][]TextRun
+	var cur []TextRun
+	curW := 0.0
+	flush := func() {
+		lines = append(lines, cur)
+		cur = nil
+		curW = 0
+	}
+	appendPiece := func(text string, cs *CharStyle) {
+		if text == "" {
+			return
+		}
+		if len(cur) > 0 && cur[len(cur)-1].CharStyle == cs {
+			cur[len(cur)-1].Text += text
+			return
+		}
+		cur = append(cur, TextRun{Text: text, CharStyle: cs})
+	}
+	for _, r := range runs {
+		for _, ch := range r.Text {
+			if ch == '\r' {
+				continue
+			}
+			if ch == '\n' {
+				flush()
+				continue
+			}
+			cw := approxCharWidth(ch, fontSize)
+			if curW+cw > maxW && len(cur) > 0 {
+				flush()
+			}
+			appendPiece(string(ch), r.CharStyle)
+			curW += cw
+		}
+	}
+	if len(cur) > 0 || len(lines) == 0 {
+		flush()
+	}
+	return lines
+}
+
+func approxCharWidth(ch rune, fontSize float64) float64 {
+	if ch == ' ' || ch == '\t' {
+		return fontSize * 0.30
+	}
+	if ch < 0x80 {
+		return fontSize * 0.56
+	}
+	return fontSize * 0.96
 }
 
 func renderTableSVG(b *strings.Builder, t *Table, x, y, bodyW float64) {
@@ -705,15 +772,32 @@ func renderTableSVG(b *strings.Builder, t *Table, x, y, bodyW float64) {
 			fill = c.BgColor
 		}
 		stroke := "#334155"
-		strokeW := "0.5"
-		if c.Border == "none" {
+		strokeW := "0.6"
+		switch strings.ToLower(c.Border) {
+		case "none":
 			stroke = "none"
+		case "thick", "double":
+			strokeW = "1.2"
 		}
 		fmt.Fprintf(b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s" stroke="%s" stroke-width="%s"/>`+"\n",
 			cx, cy, cw, ch, EscapeXML(fill), stroke, strokeW)
 
 		if len(c.Paragraphs) > 0 {
+			contentH := 0.0
+			for i := range c.Paragraphs {
+				contentH += estimateParagraphHeight(&c.Paragraphs[i], max(cw-8, 12))
+			}
 			py := cy + 4
+			switch strings.ToLower(c.VertAlign) {
+			case "middle", "center":
+				if ch > contentH {
+					py = cy + (ch-contentH)/2
+				}
+			case "bottom":
+				if ch > contentH+4 {
+					py = cy + ch - contentH - 4
+				}
+			}
 			for i := range c.Paragraphs {
 				p := &c.Paragraphs[i]
 				renderParagraphSVG(b, p, cx+4, py, max(cw-8, 12))
@@ -721,9 +805,25 @@ func renderTableSVG(b *strings.Builder, t *Table, x, y, bodyW float64) {
 			}
 		} else if c.Text != "" {
 			lines := wrapLinesByWidth(c.Text, max(cw-8, 12), 9.5)
+			contentH := float64(len(lines)) * 13
+			py := cy + 13
+			switch strings.ToLower(c.VertAlign) {
+			case "middle", "center":
+				if ch > contentH {
+					py = cy + (ch-contentH)/2 + 9.5
+				}
+			case "bottom":
+				if ch > contentH+4 {
+					py = cy + ch - contentH - 4 + 9.5
+				}
+			}
+			anchor := "start"
+			tx := cx + 4
+			cFill := "#111827"
+			cWeight := "normal"
 			for i, line := range lines {
-				fmt.Fprintf(b, `<text x="%.1f" y="%.1f" font-size="9.5" fill="#111827">%s</text>`+"\n",
-					cx+4, cy+13+float64(i)*13, EscapeXML(line))
+				fmt.Fprintf(b, `<text x="%.1f" y="%.1f" font-size="9.5" font-weight="%s" fill="%s" text-anchor="%s">%s</text>`+"\n",
+					tx, py+float64(i)*13, cWeight, cFill, anchor, EscapeXML(line))
 			}
 		}
 	}
