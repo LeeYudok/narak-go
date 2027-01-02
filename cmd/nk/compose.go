@@ -308,6 +308,7 @@ func runCompose(args []string) error {
 	flags := flag.NewFlagSet("compose", flag.ContinueOnError)
 	specPath := flags.String("spec", "", "JSON document composition spec")
 	output := flags.String("o", "", "output document path (.hwpx or .hwp)")
+	previewDir := flags.String("preview", "", "optional directory to write offline SVG page previews")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -315,7 +316,7 @@ func runCompose(args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 || *specPath == "" || *output == "" {
-		return fmt.Errorf("usage: nk compose -spec spec.json -o output.hwpx|output.hwp")
+		return fmt.Errorf("usage: nk compose -spec spec.json -o output.hwpx|output.hwp [-preview dir]")
 	}
 	ext := strings.ToLower(filepath.Ext(*output))
 	if ext != ".hwpx" && ext != ".hwp" {
@@ -343,6 +344,11 @@ func runCompose(args []string) error {
 	}
 	if err := writeEditedFile(*output, data); err != nil {
 		return err
+	}
+	if *previewDir != "" {
+		if _, _, err := narak.WritePreview(*previewDir, *output); err != nil {
+			return fmt.Errorf("compose preview: %w", err)
+		}
 	}
 	fmt.Printf("composed %s -> %s (structure=ok sections=%d paragraphs=%d tables=%d page_review=%s hancom_compat=%s)\n",
 		spec.Preset, *output, report.Sections, report.Paragraphs, report.Tables, report.PageReview, report.HancomCompat)

@@ -29,6 +29,8 @@ func main() {
 		err = runEdit(os.Args[2:])
 	case "compose":
 		err = runCompose(os.Args[2:])
+	case "preview":
+		err = runPreview(os.Args[2:])
 	case "validate":
 		err = runValidate(os.Args[2:])
 	case "version", "--version":

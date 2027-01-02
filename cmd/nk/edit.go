@@ -212,13 +212,15 @@ type validateJSONFile struct {
 }
 
 type validateJSONStruct struct {
-	OK         bool   `json:"ok"`
-	Format     string `json:"format"`
-	Message    string `json:"message,omitempty"`
-	Sections   int    `json:"sections"`
-	Paragraphs int    `json:"paragraphs"`
-	Tables     int    `json:"tables"`
-	Error      string `json:"error,omitempty"`
+	OK             bool                `json:"ok"`
+	Format         string              `json:"format"`
+	Message        string              `json:"message,omitempty"`
+	Sections       int                 `json:"sections"`
+	Paragraphs     int                 `json:"paragraphs"`
+	Tables         int                 `json:"tables"`
+	EstimatedPages int                 `json:"estimated_pages"`
+	LayoutIssues   []narak.LayoutIssue `json:"layout_issues,omitempty"`
+	Error          string              `json:"error,omitempty"`
 }
 
 type validateJSONPageView struct {
@@ -234,6 +236,7 @@ type validateJSONReport struct {
 func runValidate(args []string) error {
 	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
 	asJSON := flags.Bool("json", false, "print validation report as JSON separating structure and page review")
+	strict := flags.Bool("strict", false, "fail if layout lint finds any error-severity issue")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -241,7 +244,7 @@ func runValidate(args []string) error {
 		return err
 	}
 	if flags.NArg() == 0 {
-		return fmt.Errorf("usage: nk validate [-json] <file.hwp|file.hwpx>...")
+		return fmt.Errorf("usage: nk validate [-json] [-strict] <file.hwp|file.hwpx>...")
 	}
 	var failures []error
 	var reportJSON validateJSONReport
@@ -285,16 +288,27 @@ func runValidate(args []string) error {
 			}
 			continue
 		}
+		layoutErrors := 0
+		for _, iss := range rep.LayoutIssues {
+			if iss.Severity == "error" {
+				layoutErrors++
+			}
+		}
+		if *strict && layoutErrors > 0 {
+			failures = append(failures, fmt.Errorf("validate %s: %d layout error(s)", path, layoutErrors))
+		}
 		if *asJSON {
 			reportJSON.Files = append(reportJSON.Files, validateJSONFile{
 				Path: path,
 				Structure: validateJSONStruct{
-					OK:         rep.StructureOK,
-					Format:     rep.Format,
-					Message:    rep.StructureMsg,
-					Sections:   rep.Sections,
-					Paragraphs: rep.Paragraphs,
-					Tables:     rep.Tables,
+					OK:             rep.StructureOK && (!*strict || layoutErrors == 0),
+					Format:         rep.Format,
+					Message:        rep.StructureMsg,
+					Sections:       rep.Sections,
+					Paragraphs:     rep.Paragraphs,
+					Tables:         rep.Tables,
+					EstimatedPages: rep.EstimatedPages,
+					LayoutIssues:   rep.LayoutIssues,
 				},
 				PageReview: validateJSONPageView{
 					Status:       rep.PageReview,

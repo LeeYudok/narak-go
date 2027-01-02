@@ -101,14 +101,16 @@ func ReplaceText(input []byte, changes []TextReplacement) ([]byte, []int, error)
 // ValidationReport separates automated structure checks from page-layout and
 // Hancom Office review status.
 type ValidationReport struct {
-	Format       string
-	StructureOK  bool
-	StructureMsg string
-	Sections     int
-	Paragraphs   int
-	Tables       int
-	PageReview   string
-	HancomCompat string
+	Format         string
+	StructureOK    bool
+	StructureMsg   string
+	Sections       int
+	Paragraphs     int
+	Tables         int
+	EstimatedPages int
+	LayoutIssues   []docir.LayoutIssue
+	PageReview     string
+	HancomCompat   string
 }
 
 // InspectHWP validates document structure for HWP 3.0, HWP 5.x, or HWPX input
@@ -155,6 +157,9 @@ func InspectHWP(input []byte) (ValidationReport, error) {
 				}
 			}
 		}
+		layout := docir.AnalyzeLayout(doc)
+		report.EstimatedPages = layout.EstimatedPages
+		report.LayoutIssues = layout.Issues
 	}
 	return report, nil
 }

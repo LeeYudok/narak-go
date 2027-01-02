@@ -32,7 +32,7 @@ environments:
 
 nodes:
 # Library entry points
-- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor, Compose, WriteComposed, ReplaceText, InspectHWP, ValidateHWP)', path: narak.go, area: core}
+- {id: narak, type: go-package, label: 'Public API (ToMarkdown, Convert, CodecFor, Compose, WriteComposed, ReplaceText, ApplyFormEdits, InspectHWP, ValidateHWP, AnalyzeLayout, RenderPreview, WritePreview)', path: narak.go, area: core}
 - {id: narakconvert, type: go-package, label: 'Backward-compatible convert wrapper', path: narakconvert, area: core}
 # Core engine
 - {id: docir, type: go-package, label: 'Shared Document IR, Codec interface, helpers, VerifyRoundTrip', path: internal/docir, area: core}
@@ -52,7 +52,7 @@ nodes:
 - {id: filedel, type: go-package, label: 'MCP file delete server', path: internal/filedel, area: adapter}
 - {id: gitea-client, type: go-package, label: 'Gitea API client', path: internal/gitea, area: adapter}
 # Tools (any std package)
-- {id: nk, type: go-binary, label: 'Unified CLI: convert | classify | detect | check | edit | compose | validate | version', path: cmd/nk, area: tool}
+- {id: nk, type: go-binary, label: 'Unified CLI: convert | classify | detect | check | edit | compose | preview | validate | version', path: cmd/nk, area: tool}
 - {id: mcp-convert, type: go-binary, label: 'stdio MCP convert server; tool-call log on stderr', path: cmd/mcp-convert, area: tool}
 - {id: mcp-filedel, type: go-binary, label: 'stdio MCP file delete server', path: cmd/mcp-filedel, area: tool}
 - {id: convert-all, type: go-binary, label: 'Batch convert with report', path: cmd/convert-all, area: tool}
@@ -144,8 +144,9 @@ commands:
     convert_verbose: 'nk -v -o ./out ./docs'
     md_to_hwpx: 'nk convert -t out.hwpx in.md'
     edit_hwp: 'nk edit -map edits.json -o result.hwpx template.hwpx'
-    compose_hwp: 'nk compose -spec plan.json -o result.hwpx'
-    validate_hwp: 'nk validate [-json] result.hwpx'
+    compose_hwp: 'nk compose -spec plan.json -o result.hwpx [-preview ./preview]'
+    preview_hwp: 'nk preview -o ./preview [-pdf result.pdf] [-json] result.hwpx'
+    validate_hwp: 'nk validate [-json] [-strict] result.hwpx'
     md_to_report_hwpx: 'nk convert -t out.hwpx -rewrite report -llm-url <base>/v1 -llm-model <model> -llm-md out.llm.md in.md'
     rewrite_bench: 'go run ./cmd/rewritebench run -src in.md -out bench -url <base>/v1 -prompt v3=report-plain -models m1,m2 && go run ./cmd/rewritebench score -src in.md bench/*.md'
     batch_convert: 'go run ./scripts/go/convert -root samples-docs -out output-md'
