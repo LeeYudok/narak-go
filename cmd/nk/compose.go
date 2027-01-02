@@ -27,6 +27,8 @@ type composeSpecJSON struct {
 	Footer      string               `json:"footer"`
 	ShowPageNum *bool                `json:"show_page_num"`
 	Official    *officialMetaJSON    `json:"official"`
+	Press       *pressMetaJSON       `json:"press"`
+	Minutes     *minutesMetaJSON     `json:"minutes"`
 	Cover       *coverSpecJSON       `json:"cover"`
 	Summary     string               `json:"summary"`
 	Sections    []composeSectionJSON `json:"sections"`
@@ -79,6 +81,30 @@ type composeSectionJSON struct {
 	Blocks    []composeBlockJSON `json:"blocks"`
 }
 
+type pressMetaJSON struct {
+	Embargo     string   `json:"embargo"`
+	ReleaseDate string   `json:"release_date"`
+	Department  string   `json:"department"`
+	Contact     string   `json:"contact"`
+	Attachments []string `json:"attachments"`
+}
+
+type minutesMetaJSON struct {
+	DateTime   string   `json:"date_time"`
+	Location   string   `json:"location"`
+	Department string   `json:"department"`
+	Attendees  string   `json:"attendees"`
+	Recorder   string   `json:"recorder"`
+	Approvers  []string `json:"approvers"`
+}
+
+type composeImageJSON struct {
+	Path     string  `json:"path"`
+	WidthMM  float64 `json:"width_mm"`
+	HeightMM float64 `json:"height_mm"`
+	Caption  string  `json:"caption"`
+}
+
 type composeBlockJSON struct {
 	Kind  string            `json:"kind"`
 	Text  string            `json:"text"`
@@ -88,6 +114,7 @@ type composeBlockJSON struct {
 	Lang  string            `json:"lang"`
 	Title string            `json:"title"`
 	Table *composeTableJSON `json:"table"`
+	Image *composeImageJSON `json:"image"`
 }
 
 type composeTableJSON struct {
@@ -127,10 +154,10 @@ func readComposeSpec(path string) (narak.ComposeSpec, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return narak.ComposeSpec{}, fmt.Errorf("compose spec: expected a single JSON object")
 	}
-	return dto.toSpec(), nil
+	return dto.toSpec(filepath.Dir(path))
 }
 
-func (d composeSpecJSON) toSpec() narak.ComposeSpec {
+func (d composeSpecJSON) toSpec(baseDir string) (narak.ComposeSpec, error) {
 	spec := narak.ComposeSpec{
 		Preset:      narak.DocPreset(strings.ToLower(strings.TrimSpace(d.Preset))),
 		Title:       d.Title,
@@ -168,6 +195,25 @@ func (d composeSpecJSON) toSpec() narak.ComposeSpec {
 			Contact:     d.Official.Contact,
 			Disclosure:  d.Official.Disclosure,
 			ShowEndMark: d.Official.ShowEndMark,
+		}
+	}
+	if d.Press != nil {
+		spec.Press = &narak.PressMeta{
+			Embargo:     d.Press.Embargo,
+			ReleaseDate: d.Press.ReleaseDate,
+			Department:  d.Press.Department,
+			Contact:     d.Press.Contact,
+			Attachments: d.Press.Attachments,
+		}
+	}
+	if d.Minutes != nil {
+		spec.Minutes = &narak.MinutesMeta{
+			DateTime:   d.Minutes.DateTime,
+			Location:   d.Minutes.Location,
+			Department: d.Minutes.Department,
+			Attendees:  d.Minutes.Attendees,
+			Recorder:   d.Minutes.Recorder,
+			Approvers:  d.Minutes.Approvers,
 		}
 	}
 	if d.Cover != nil {
@@ -225,6 +271,27 @@ func (d composeSpecJSON) toSpec() narak.ComposeSpec {
 					RepeatHeader: b.Table.RepeatHeader,
 				}
 			}
+			if b.Image != nil {
+				if strings.TrimSpace(b.Image.Path) == "" {
+					return narak.ComposeSpec{}, fmt.Errorf("compose spec: image path is required")
+				}
+				imgPath := b.Image.Path
+				if !filepath.IsAbs(imgPath) {
+					imgPath = filepath.Join(baseDir, imgPath)
+				}
+				imgBytes, err := os.ReadFile(imgPath)
+				if err != nil {
+					return narak.ComposeSpec{}, fmt.Errorf("compose spec: read image %s: %w", imgPath, err)
+				}
+				ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(imgPath)), ".")
+				cb.Image = &narak.ComposeImage{
+					Format:   ext,
+					Data:     imgBytes,
+					WidthMM:  b.Image.WidthMM,
+					HeightMM: b.Image.HeightMM,
+					Caption:  b.Image.Caption,
+				}
+			}
 			blocks = append(blocks, cb)
 		}
 		spec.Sections = append(spec.Sections, narak.ComposeSection{
@@ -234,7 +301,7 @@ func (d composeSpecJSON) toSpec() narak.ComposeSpec {
 			Blocks:    blocks,
 		})
 	}
-	return spec
+	return spec, nil
 }
 
 func runCompose(args []string) error {

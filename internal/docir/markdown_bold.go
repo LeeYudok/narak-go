@@ -27,7 +27,7 @@ func FromStyledMarkdown(md string) *Document {
 }
 
 func applyMarkdownBoldToCell(c *Cell) {
-	if !strings.Contains(c.Text, "**") {
+	if !strings.Contains(c.Text, "*") && !strings.Contains(c.Text, "++") {
 		return
 	}
 	if !strings.ContainsRune(c.Text, '\n') {
@@ -64,10 +64,10 @@ func applyMarkdownBoldToCell(c *Cell) {
 }
 
 func applyMarkdownBold(p *Paragraph) bool {
-	if p.Kind == ParaCode || !strings.Contains(p.Text, "**") {
+	if p.Kind == ParaCode || (!strings.Contains(p.Text, "*") && !strings.Contains(p.Text, "++")) {
 		return false
 	}
-	runs := markdownBoldRuns(p.Text)
+	runs := markdownInlineRuns(p.Text)
 	if len(runs) == 0 {
 		return false
 	}
@@ -87,27 +87,35 @@ func applyMarkdownBold(p *Paragraph) bool {
 	return true
 }
 
-func markdownBoldRuns(text string) []TextRun {
+type inlineStyleMark struct {
+	pos   int
+	delim string
+	style CharStyle
+}
+
+func markdownInlineRuns(text string) []TextRun {
 	var runs []TextRun
 	from := 0
-	for open := nextBoldMark(text, 0); open >= 0; {
-		close := nextBoldMark(text, open+2)
-		if close < 0 {
-			break
+	for open, ok := nextInlineMark(text, 0); ok; {
+		closeIdx, found := findClosingInlineMark(text, open.pos+len(open.delim), open.delim)
+		if !found {
+			open, ok = nextInlineMark(text, open.pos+len(open.delim))
+			continue
 		}
-		content := text[open+2 : close]
+		content := text[open.pos+len(open.delim) : closeIdx]
 		first, _ := utf8.DecodeRuneInString(content)
 		last, _ := utf8.DecodeLastRuneInString(content)
 		if content == "" || unicode.IsSpace(first) || unicode.IsSpace(last) || strings.ContainsRune(content, '\n') {
-			open = close
+			open, ok = nextInlineMark(text, closeIdx)
 			continue
 		}
-		if from < open {
-			runs = append(runs, TextRun{Text: text[from:open]})
+		if from < open.pos {
+			runs = append(runs, TextRun{Text: text[from:open.pos]})
 		}
-		runs = append(runs, TextRun{Text: content, CharStyle: &CharStyle{Bold: true}})
-		from = close + 2
-		open = nextBoldMark(text, from)
+		cs := open.style
+		runs = append(runs, TextRun{Text: content, CharStyle: &cs})
+		from = closeIdx + len(open.delim)
+		open, ok = nextInlineMark(text, from)
 	}
 	if len(runs) > 0 && from < len(text) {
 		runs = append(runs, TextRun{Text: text[from:]})
@@ -115,30 +123,71 @@ func markdownBoldRuns(text string) []TextRun {
 	return runs
 }
 
-// nextBoldMark skips escaped characters and matching inline code fences.
-func nextBoldMark(s string, i int) int {
+func nextInlineMark(s string, i int) (inlineStyleMark, bool) {
 	for i < len(s) {
 		switch s[i] {
 		case '\\':
-			i += 2
+			if i+1 < len(s) && (s[i+1] == '*' || s[i+1] == '+') {
+				i = markerEnd(s, i+1)
+			} else {
+				i += 2
+			}
 		case '`':
 			end := markerEnd(s, i)
-			if close, ok := closingCodeMark(s, end, end-i); ok {
-				i = close
+			if closeIdx, ok := closingCodeMark(s, end, end-i); ok {
+				i = closeIdx
 			} else {
 				i = end
 			}
 		case '*':
 			end := markerEnd(s, i)
+			n := end - i
+			switch n {
+			case 3:
+				return inlineStyleMark{pos: i, delim: "***", style: CharStyle{Bold: true, Italic: true}}, true
+			case 2:
+				return inlineStyleMark{pos: i, delim: "**", style: CharStyle{Bold: true}}, true
+			case 1:
+				return inlineStyleMark{pos: i, delim: "*", style: CharStyle{Italic: true}}, true
+			default:
+				i = end
+			}
+		case '+':
+			end := markerEnd(s, i)
 			if end-i == 2 {
-				return i
+				return inlineStyleMark{pos: i, delim: "++", style: CharStyle{Underline: true}}, true
 			}
 			i = end
 		default:
 			i++
 		}
 	}
-	return -1
+	return inlineStyleMark{}, false
+}
+
+func findClosingInlineMark(s string, start int, delim string) (int, bool) {
+	for start < len(s) {
+		switch s[start] {
+		case '\\':
+			start += 2
+		case '`':
+			end := markerEnd(s, start)
+			if closeIdx, ok := closingCodeMark(s, end, end-start); ok {
+				start = closeIdx
+			} else {
+				start = end
+			}
+		case delim[0]:
+			end := markerEnd(s, start)
+			if end-start == len(delim) {
+				return start, true
+			}
+			start = end
+		default:
+			start++
+		}
+	}
+	return 0, false
 }
 
 func markerEnd(s string, start int) int {

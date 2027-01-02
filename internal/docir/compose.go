@@ -16,6 +16,10 @@ const (
 	PresetSummary DocPreset = "summary"
 	// PresetPlan lays out a multi-page plan report with a cover page (계획보고).
 	PresetPlan DocPreset = "plan"
+	// PresetPress lays out a press release with masthead and release metadata (보도자료).
+	PresetPress DocPreset = "press"
+	// PresetMinutes lays out meeting minutes with attendees and sign-off table (회의록).
+	PresetMinutes DocPreset = "minutes"
 )
 
 // ComposeErrKind classifies validation errors returned by Compose.
@@ -58,6 +62,8 @@ type ComposeSpec struct {
 	Footer      string
 	ShowPageNum *bool
 	Official    *OfficialMeta
+	Press       *PressMeta
+	Minutes     *MinutesMeta
 	Cover       *CoverSpec
 	Summary     string
 	Sections    []ComposeSection
@@ -116,6 +122,34 @@ type ComposeSection struct {
 	Blocks    []ComposeBlock
 }
 
+// PressMeta holds masthead and contact fields for PresetPress.
+type PressMeta struct {
+	Embargo     string
+	ReleaseDate string
+	Department  string
+	Contact     string
+	Attachments []string
+}
+
+// MinutesMeta holds meeting header and sign-off fields for PresetMinutes.
+type MinutesMeta struct {
+	DateTime   string
+	Location   string
+	Department string
+	Attendees  string
+	Recorder   string
+	Approvers  []string
+}
+
+// ComposeImage defines an embedded image block inside a ComposeSection.
+type ComposeImage struct {
+	Format   string
+	Data     []byte
+	WidthMM  float64
+	HeightMM float64
+	Caption  string
+}
+
 // ComposeBlock is one structured content block inside a ComposeSection.
 type ComposeBlock struct {
 	Kind  string
@@ -126,6 +160,7 @@ type ComposeBlock struct {
 	Lang  string
 	Title string
 	Table *ComposeTable
+	Image *ComposeImage
 }
 
 // ComposeTable defines a table using Headers/Rows and/or explicit Cells.
@@ -268,9 +303,9 @@ func totalBlockCount(sections []ComposeSection) int {
 // ValidateComposeSpec checks spec against the document composition contract.
 func ValidateComposeSpec(spec ComposeSpec) error {
 	switch spec.Preset {
-	case PresetOfficial, PresetSummary, PresetPlan:
+	case PresetOfficial, PresetSummary, PresetPlan, PresetPress, PresetMinutes:
 	default:
-		return &ComposeError{Kind: ComposeErrInvalidPreset, Field: "preset", Msg: fmt.Sprintf("unknown preset %q (want official, summary, or plan)", spec.Preset)}
+		return &ComposeError{Kind: ComposeErrInvalidPreset, Field: "preset", Msg: fmt.Sprintf("unknown preset %q (want official, summary, plan, press, or minutes)", spec.Preset)}
 	}
 	if _, err := resolvePageDef(spec.Preset, spec.Page); err != nil {
 		return err
@@ -295,7 +330,7 @@ func ValidateComposeSpec(spec ComposeSpec) error {
 		if totalBlockCount(spec.Sections) == 0 {
 			return &ComposeError{Kind: ComposeErrMissingRequired, Field: "sections", Msg: "at least one body block is required"}
 		}
-	case PresetSummary, PresetPlan:
+	case PresetSummary, PresetPlan, PresetPress, PresetMinutes:
 		if strings.TrimSpace(spec.Title) == "" {
 			return &ComposeError{Kind: ComposeErrMissingRequired, Field: "title", Msg: "title is required"}
 		}
@@ -323,6 +358,8 @@ func validateComposeBlock(field string, blk ComposeBlock) error {
 	if kind == "" {
 		if blk.Table != nil {
 			kind = "table"
+		} else if blk.Image != nil {
+			kind = "image"
 		} else if len(blk.Items) > 0 {
 			kind = "list"
 		} else {
@@ -331,6 +368,17 @@ func validateComposeBlock(field string, blk ComposeBlock) error {
 	}
 	switch kind {
 	case "paragraph", "quote", "code", "callout", "page_break":
+		return nil
+	case "image":
+		if blk.Image == nil || len(blk.Image.Data) == 0 {
+			return &ComposeError{Kind: ComposeErrInvalidBlock, Field: field + ".image", Msg: "image block requires non-empty data"}
+		}
+		if !isSupportedImageFormat(blk.Image.Format) {
+			return &ComposeError{Kind: ComposeErrInvalidBlock, Field: field + ".image.format", Msg: fmt.Sprintf("unsupported image format %q", blk.Image.Format)}
+		}
+		if blk.Image.WidthMM < 0 || blk.Image.HeightMM < 0 {
+			return &ComposeError{Kind: ComposeErrInvalidBlock, Field: field + ".image", Msg: "image dimensions must not be negative"}
+		}
 		return nil
 	case "heading":
 		if blk.Level < 0 || blk.Level > 6 {
@@ -500,6 +548,28 @@ func Compose(spec ComposeSpec) (*Document, error) {
 			sec.PageNum = *spec.ShowPageNum
 		}
 		sec.Blocks = composePlanBlocks(spec, bodyW)
+	case PresetPress:
+		sec.Header = strings.TrimSpace(spec.Header)
+		if sec.Header == "" {
+			sec.Header = strings.TrimSpace(spec.Org)
+		}
+		sec.Footer = strings.TrimSpace(spec.Footer)
+		sec.PageNum = true
+		if spec.ShowPageNum != nil {
+			sec.PageNum = *spec.ShowPageNum
+		}
+		sec.Blocks = composePressBlocks(spec, bodyW)
+	case PresetMinutes:
+		sec.Header = strings.TrimSpace(spec.Header)
+		if sec.Header == "" {
+			sec.Header = strings.TrimSpace(spec.Title)
+		}
+		sec.Footer = strings.TrimSpace(spec.Footer)
+		sec.PageNum = true
+		if spec.ShowPageNum != nil {
+			sec.PageNum = *spec.ShowPageNum
+		}
+		sec.Blocks = composeMinutesBlocks(spec, bodyW)
 	}
 
 	doc := &Document{
@@ -579,7 +649,7 @@ func plainOrStyledCell(row, col, rowSpan, colSpan int, width uint32, text string
 	raw = strings.ReplaceAll(raw, "<br />", "\n")
 	raw = strings.ReplaceAll(raw, "<br>", "\n")
 	hasStyle := cs != nil || ps != nil
-	if !hasStyle && !strings.Contains(raw, "**") {
+	if !hasStyle && !strings.Contains(raw, "*") && !strings.Contains(raw, "++") {
 		c.Text = strings.TrimSpace(raw)
 		return c
 	}
@@ -989,6 +1059,186 @@ func composePlanBlocks(spec ComposeSpec, bodyW uint32) []Block {
 	return blocks
 }
 
+func composePressBlocks(spec ComposeSpec, bodyW uint32) []Block {
+	var blocks []Block
+	meta := spec.Press
+	widths := distributeWidths(bodyW, []int{30, 70})
+	border := &CellBorders{
+		Left:   BorderSide{Style: "none"},
+		Right:  BorderSide{Style: "none"},
+		Top:    BorderSide{Style: "solid", Width: "0.5 mm", Color: composeAccentColor},
+		Bottom: BorderSide{Style: "solid", Width: "0.5 mm", Color: composeAccentColor},
+	}
+	subLines := []string{}
+	if strings.TrimSpace(spec.Org) != "" {
+		subLines = append(subLines, strings.TrimSpace(spec.Org))
+	}
+	if meta != nil {
+		if t := strings.TrimSpace(meta.ReleaseDate); t != "" {
+			subLines = append(subLines, "배포: "+t)
+		}
+		if t := strings.TrimSpace(meta.Embargo); t != "" {
+			subLines = append(subLines, "보도시점: "+t)
+		}
+		if t := strings.TrimSpace(meta.Department); t != "" {
+			subLines = append(subLines, "담당부서: "+t)
+		}
+		if t := strings.TrimSpace(meta.Contact); t != "" {
+			subLines = append(subLines, "연락처: "+t)
+		}
+	}
+	rightText := strings.Join(subLines, "\n")
+	if rightText == "" {
+		rightText = strings.TrimSpace(spec.Date)
+	}
+	masthead := &Table{
+		Rows:           1,
+		Cols:           2,
+		NoRepeatHeader: true,
+		Cells: []Cell{
+			plainOrStyledCell(0, 0, 1, 1, widths[0], "보 도 자 료", &CharStyle{SizePt: 18, Bold: true, Color: composeAccentColor}, &ParaStyle{Align: "center"}, composeBannerBg, border, "center"),
+			plainOrStyledCell(0, 1, 1, 1, widths[1], rightText, &CharStyle{SizePt: 9, Color: composeMutedColor}, &ParaStyle{Align: "left"}, "", border, "center"),
+		},
+	}
+	blocks = append(blocks, Block{Table: masthead})
+	blocks = append(blocks, Block{Paragraph: &Paragraph{
+		Text:      strings.TrimSpace(spec.Title),
+		CharStyle: &CharStyle{SizePt: 18, Bold: true, Color: composeAccentColor},
+		ParaStyle: &ParaStyle{Align: "center", SpaceBefore: 600, SpaceAfter: 250},
+	}})
+	if sub := strings.TrimSpace(spec.Subtitle); sub != "" {
+		blocks = append(blocks, Block{Paragraph: &Paragraph{
+			Text:      sub,
+			CharStyle: &CharStyle{SizePt: 12, Color: composeMutedColor},
+			ParaStyle: &ParaStyle{Align: "center", SpaceAfter: 500},
+		}})
+	}
+	if sum := strings.TrimSpace(spec.Summary); sum != "" {
+		blocks = append(blocks, composeCalloutBlock("주요 내용", sum, bodyW))
+	}
+	blocks = append(blocks, composeSectionsBlocks(spec.Preset, spec.Sections, bodyW)...)
+	if meta != nil && len(meta.Attachments) > 0 {
+		for i, att := range meta.Attachments {
+			prefix := "붙임  "
+			if i > 0 {
+				prefix = "      "
+			}
+			blocks = append(blocks, Block{Paragraph: styledTextParagraph(fmt.Sprintf("%s%d. %s", prefix, i+1, strings.TrimSpace(att)), nil, &ParaStyle{SpaceBefore: 200})})
+		}
+	}
+	return blocks
+}
+
+func composeMinutesBlocks(spec ComposeSpec, bodyW uint32) []Block {
+	var blocks []Block
+	meta := spec.Minutes
+	bannerBorder := &CellBorders{
+		Left:   BorderSide{Style: "none"},
+		Right:  BorderSide{Style: "none"},
+		Top:    BorderSide{Style: "solid", Width: "0.5 mm", Color: composeAccentColor},
+		Bottom: BorderSide{Style: "solid", Width: "0.5 mm", Color: composeAccentColor},
+	}
+	bannerParas := []Paragraph{
+		{
+			Text:      "회 의 록",
+			CharStyle: &CharStyle{SizePt: 11, Bold: true, Color: composeAccentColor},
+			ParaStyle: &ParaStyle{Align: "center", SpaceAfter: 100},
+		},
+		{
+			Text:      strings.TrimSpace(spec.Title),
+			CharStyle: &CharStyle{SizePt: 17, Bold: true, Color: composeAccentColor},
+			ParaStyle: &ParaStyle{Align: "center"},
+		},
+	}
+	blocks = append(blocks, Block{
+		Table: &Table{
+			Rows:           1,
+			Cols:           1,
+			NoRepeatHeader: true,
+			Cells: []Cell{{
+				Row:        0,
+				Col:        0,
+				RowSpan:    1,
+				ColSpan:    1,
+				Width:      bodyW,
+				BgColor:    composeBannerBg,
+				Margin:     &BoxMargin{Left: 600, Right: 600, Top: 400, Bottom: 400},
+				Text:       "회 의 록\n" + strings.TrimSpace(spec.Title),
+				Paragraphs: bannerParas,
+				Borders:    bannerBorder,
+			}},
+		},
+	})
+
+	var kvRows []KeyValue
+	if meta != nil {
+		if t := strings.TrimSpace(meta.DateTime); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "일시", Value: t})
+		}
+		if t := strings.TrimSpace(meta.Location); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "장소", Value: t})
+		}
+		if t := strings.TrimSpace(meta.Department); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "주관부서", Value: t})
+		}
+		if t := strings.TrimSpace(meta.Attendees); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "참석자", Value: t})
+		}
+		if t := strings.TrimSpace(meta.Recorder); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "작성자", Value: t})
+		}
+	}
+	if len(kvRows) == 0 {
+		if t := strings.TrimSpace(spec.Date); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "일시", Value: t})
+		}
+		if t := strings.TrimSpace(spec.Org); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "주관부서", Value: t})
+		}
+		if t := strings.TrimSpace(spec.Author); t != "" {
+			kvRows = append(kvRows, KeyValue{Key: "작성자", Value: t})
+		}
+	}
+	if len(kvRows) > 0 {
+		widths := distributeWidths(bodyW, []int{20, 80})
+		infoTbl := &Table{Rows: len(kvRows), Cols: 2, NoRepeatHeader: true}
+		for i, kv := range kvRows {
+			infoTbl.Cells = append(infoTbl.Cells,
+				plainOrStyledCell(i, 0, 1, 1, widths[0], kv.Key, &CharStyle{Bold: true}, &ParaStyle{Align: "center"}, composeLabelBg, nil, ""),
+				plainOrStyledCell(i, 1, 1, 1, widths[1], kv.Value, nil, nil, "", nil, ""),
+			)
+		}
+		blocks = append(blocks, Block{Table: infoTbl})
+	}
+	if sum := strings.TrimSpace(spec.Summary); sum != "" {
+		blocks = append(blocks, composeCalloutBlock("회의 요약", sum, bodyW))
+	}
+	blocks = append(blocks, composeSectionsBlocks(spec.Preset, spec.Sections, bodyW)...)
+
+	if meta != nil && len(meta.Approvers) > 0 {
+		cols := len(meta.Approvers)
+		weights := make([]int, cols)
+		for i := range weights {
+			weights[i] = 1
+		}
+		widths := distributeWidths(bodyW, weights)
+		signTbl := &Table{Rows: 2, Cols: cols, NoRepeatHeader: true}
+		for c, role := range meta.Approvers {
+			signTbl.Cells = append(signTbl.Cells,
+				plainOrStyledCell(0, c, 1, 1, widths[c], strings.TrimSpace(role), &CharStyle{Bold: true}, &ParaStyle{Align: "center"}, composeLabelBg, nil, ""),
+			)
+		}
+		for c := range meta.Approvers {
+			signTbl.Cells = append(signTbl.Cells,
+				Cell{Row: 1, Col: c, RowSpan: 1, ColSpan: 1, Width: widths[c], Height: 3000, Text: ""},
+			)
+		}
+		blocks = append(blocks, Block{Paragraph: &Paragraph{Text: "확인", CharStyle: &CharStyle{Bold: true, Color: composeAccentColor}, ParaStyle: &ParaStyle{KeepWithNext: true, SpaceBefore: 500, SpaceAfter: 120}}})
+		blocks = append(blocks, Block{Table: signTbl})
+	}
+	return blocks
+}
+
 func composeSectionsBlocks(preset DocPreset, sections []ComposeSection, bodyW uint32) []Block {
 	var blocks []Block
 	pendingBreak := false
@@ -1020,6 +1270,8 @@ func composeSectionsBlocks(preset DocPreset, sections []ComposeSection, bodyW ui
 			if kind == "" {
 				if cb.Table != nil {
 					kind = "table"
+				} else if cb.Image != nil {
+					kind = "image"
 				} else if len(cb.Items) > 0 {
 					kind = "list"
 				} else {
@@ -1096,6 +1348,35 @@ func composeSectionsBlocks(preset DocPreset, sections []ComposeSection, bodyW ui
 				b.PageBreak = pendingBreak
 				blocks = append(blocks, b)
 				pendingBreak = false
+			case "image":
+				fmtName := strings.ToLower(strings.TrimSpace(cb.Image.Format))
+				if fmtName == "jpeg" {
+					fmtName = "jpg"
+				}
+				wMM, hMM := cb.Image.WidthMM, cb.Image.HeightMM
+				if wMM <= 0 {
+					wMM = 120
+				}
+				if hMM <= 0 {
+					hMM = 70
+				}
+				blocks = append(blocks, Block{
+					PageBreak: pendingBreak,
+					Image: &Image{
+						Format: fmtName,
+						Data:   append([]byte(nil), cb.Image.Data...),
+						Width:  mmToHWPUnit(wMM),
+						Height: mmToHWPUnit(hMM),
+					},
+				})
+				pendingBreak = false
+				if capTxt := strings.TrimSpace(cb.Image.Caption); capTxt != "" {
+					blocks = append(blocks, Block{Paragraph: &Paragraph{
+						Text:      capTxt,
+						CharStyle: &CharStyle{SizePt: 9, Color: composeMutedColor},
+						ParaStyle: &ParaStyle{Align: "center", SpaceBefore: 100, SpaceAfter: 250},
+					}})
+				}
 			case "table":
 				if capTxt := strings.TrimSpace(cb.Table.Caption); capTxt != "" {
 					blocks = append(blocks, Block{
