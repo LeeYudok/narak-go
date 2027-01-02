@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
 - `nk preview -png` 및 `narak.RenderPreviewPNGs`·`narak.WritePreviewPNGs`로 순수 Go 래스터 PNG 미리보기를 지원하고, SVG 미리보기의 다중 줄 인라인 서식(`<tspan>`), 인용문 강조 막대, 머리말·꼬리말 구분선, 표 셀 세로 정렬·테두리 굵기를 보강합니다 (#107).
 - `nk compose`와 `narak.Compose`에 `gaejosik`(개조식), `briefing`(업무보고), `notice`(통지문) 프리셋 3종을 추가하고 8종 전체를 `rhwp` 쪽수 대조로 검증했습니다 (#108).
 - HWP 3.0 각주·미주를 HWP 5.0과 같은 `[^N]` / `[^endnote-N]` 형식으로 통일하고, HWP 5.0 `RenderWithOptions(RenderOptions{IncludeHeaders: true})` 머리말·꼬리말 선택 출력 및 다중 구역 배포용(`ViewText`) 회귀 테스트를 추가합니다 (#109).
