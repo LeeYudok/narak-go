@@ -16,12 +16,22 @@ import (
 )
 
 type editSpec struct {
-	Replace    map[string]string   `json:"replace"`
-	Fields     map[string]string   `json:"fields"`
-	LabelCells []labelCellEditJSON `json:"label_cells"`
-	Checkboxes []checkboxEditJSON  `json:"checkboxes"`
-	TableRows  []tableRowEditJSON  `json:"table_rows"`
-	Images     []imageEditJSON     `json:"images"`
+	Replace      map[string]string   `json:"replace"`
+	Fields       map[string]string   `json:"fields"`
+	LabelCells   []labelCellEditJSON `json:"label_cells"`
+	Checkboxes   []checkboxEditJSON  `json:"checkboxes"`
+	TableRows    []tableRowEditJSON  `json:"table_rows"`
+	Images       []imageEditJSON     `json:"images"`
+	PageControls *pageControlJSON    `json:"page_controls"`
+}
+
+type pageControlJSON struct {
+	Header          *string `json:"header"`
+	Footer          *string `json:"footer"`
+	PageNum         *bool   `json:"page_num"`
+	PageNumPos      string  `json:"page_num_pos"`
+	PageNumFormat   string  `json:"page_num_format"`
+	PageNumSideChar *string `json:"page_num_side_char"`
 }
 
 type labelCellEditJSON struct {
@@ -121,6 +131,16 @@ func readEditPlan(path string) (narak.FormEditPlan, error) {
 			HeightMM: im.HeightMM,
 		})
 	}
+	if spec.PageControls != nil {
+		plan.PageControls = &narak.PageControlEdit{
+			Header:          spec.PageControls.Header,
+			Footer:          spec.PageControls.Footer,
+			PageNum:         spec.PageControls.PageNum,
+			PageNumPos:      spec.PageControls.PageNumPos,
+			PageNumFormat:   spec.PageControls.PageNumFormat,
+			PageNumSideChar: spec.PageControls.PageNumSideChar,
+		}
+	}
 	return plan, nil
 }
 
@@ -166,7 +186,7 @@ func runEdit(args []string) error {
 	if err := writeEditedFile(*output, result); err != nil {
 		return err
 	}
-	total := summary.Replacements + summary.LabelCells + summary.Checkboxes + summary.RowsAppended + summary.RowsDeleted + summary.ImagesInserted
+	total := summary.Replacements + summary.LabelCells + summary.Checkboxes + summary.RowsAppended + summary.RowsDeleted + summary.ImagesInserted + summary.PageControlsUpdated
 	fmt.Printf("edited %d match(es) -> %s\n", total, *output)
 	return nil
 }

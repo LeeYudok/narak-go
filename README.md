@@ -198,11 +198,12 @@ nk validate [-json] [-strict] 결과.hwpx
   "label_cells": [{"label": "성명", "value": "홍길동", "direction": "right"}],
   "checkboxes": [{"label": "동의", "checked": true}],
   "table_rows": [{"table_index": 0, "append_rows": [["항목", "값"]]}],
-  "images": [{"marker": "{{SEAL}}", "path": "seal.png", "width_mm": 18, "height_mm": 18}]
+  "images": [{"marker": "{{SEAL}}", "path": "seal.png", "width_mm": 18, "height_mm": 18}],
+  "page_controls": {"header": "문서 머리말", "footer": "기관명", "page_num": true}
 }
 ```
 
-`replace`는 문단 안의 글을 찾아 바꾸고 `fields`는 `{{부서}}` 같은 자리표시자를 채운다. 추가로 `label_cells`(라벨 오른쪽·아래 셀 채우기), `checkboxes`(`□`/`■`, `☐`/`☑`, `○`/`●`, `[ ]`/`[x]` 등 토글), `table_rows`(표 행 추가·안전 삭제), `images`(직인·이미지 삽입)를 지원한다. 요청한 항목이 하나라도 없거나 세로 병합 셀을 가로지르는 행 삭제는 저장하지 않고 오류로 거부한다.
+`replace`는 문단 안의 글을 찾아 바꾸고 `fields`는 `{{부서}}` 같은 자리표시자를 채운다. 추가로 `label_cells`(라벨 오른쪽·아래 셀 채우기), `checkboxes`(`□`/`■`, `☐`/`☑`, `○`/`●`, `[ ]`/`[x]` 등 토글 — 분리 run 포함), `table_rows`(중첩 표 포함 행 추가·안전 삭제), `images`(직인·이미지 삽입 — 분리 run 마커 포함), `page_controls`(머리말·꼬리말·쪽번호 추가·수정·제거)를 지원한다. 요청한 항목이 하나라도 없거나 세로 병합 셀을 가로지르는 행 삭제는 저장하지 않고 오류로 거부한다.
 
 - 출력은 입력과 다른 파일로 지정한다. HWPX는 바뀐 구역의 XML(및 이미지 추가 시 `BinData/`·`content.hpf`)만 고치고 다른 엔트리의 압축 데이터를 보존한다. 바뀐 문단의 줄 배치 캐시와 이전 미리보기는 제거한다.
 - HWP 5.x는 공통 IR 편집 후 새 HWP 바이너리를 쓴다.

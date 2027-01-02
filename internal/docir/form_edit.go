@@ -36,6 +36,18 @@ type FormEditPlan struct {
 	Checkboxes   []CheckboxEdit
 	TableRows    []TableRowEdit
 	Images       []ImageInsertEdit
+	PageControls *PageControlEdit
+}
+
+// PageControlEdit adds, updates, or removes running header, footer, and page
+// numbering on section 0. Nil pointer fields leave the existing setting alone.
+type PageControlEdit struct {
+	Header          *string
+	Footer          *string
+	PageNum         *bool
+	PageNumPos      string
+	PageNumFormat   string
+	PageNumSideChar *string
 }
 
 // LabelCellEdit fills a table cell adjacent to a matching label cell.
@@ -74,12 +86,13 @@ type ImageInsertEdit struct {
 
 // FormEditSummary reports counts of applied form edit operations.
 type FormEditSummary struct {
-	Replacements   int
-	LabelCells     int
-	Checkboxes     int
-	RowsAppended   int
-	RowsDeleted    int
-	ImagesInserted int
+	Replacements        int
+	LabelCells          int
+	Checkboxes          int
+	RowsAppended        int
+	RowsDeleted         int
+	ImagesInserted      int
+	PageControlsUpdated int
 }
 
 // IsEmpty reports whether plan requests no operations.
@@ -88,7 +101,8 @@ func (p FormEditPlan) IsEmpty() bool {
 		len(p.LabelCells) == 0 &&
 		len(p.Checkboxes) == 0 &&
 		len(p.TableRows) == 0 &&
-		len(p.Images) == 0
+		len(p.Images) == 0 &&
+		(p.PageControls == nil || (p.PageControls.Header == nil && p.PageControls.Footer == nil && p.PageControls.PageNum == nil))
 }
 
 // ValidateFormEditPlan verifies that all operations in plan are well-formed.
@@ -310,7 +324,12 @@ func ApplyFormEditsToDocument(doc *Document, plan FormEditPlan) (FormEditSummary
 		summary.ImagesInserted++
 	}
 
-	// 5. Literal text replacements
+	// 5. Page controls (header / footer / page number)
+	if plan.PageControls != nil {
+		summary.PageControlsUpdated += applyPageControlsToDocument(doc, plan.PageControls)
+	}
+
+	// 6. Literal text replacements
 	if len(plan.Replacements) > 0 {
 		editor, err := NewTextEditor(plan.Replacements)
 		if err != nil {
@@ -613,6 +632,42 @@ func insertImageByMarker(doc *Document, marker string, img *Image) bool {
 		}
 	}
 	return false
+}
+
+func applyPageControlsToDocument(doc *Document, pc *PageControlEdit) int {
+	if doc == nil || len(doc.Sections) == 0 || pc == nil {
+		return 0
+	}
+	sec := &doc.Sections[0]
+	updated := 0
+	if pc.Header != nil {
+		sec.Headers = nil
+		sec.Header = *pc.Header
+		updated++
+	}
+	if pc.Footer != nil {
+		sec.Footers = nil
+		sec.Footer = *pc.Footer
+		updated++
+	}
+	if pc.PageNum != nil {
+		sec.PageNum = *pc.PageNum
+		if !*pc.PageNum {
+			sec.PageNumDef = nil
+		} else if pc.PageNumPos != "" || pc.PageNumFormat != "" || pc.PageNumSideChar != nil {
+			side := "-"
+			if pc.PageNumSideChar != nil {
+				side = *pc.PageNumSideChar
+			}
+			sec.PageNumDef = &PageNumDef{
+				Pos:      strings.ToLower(strings.TrimSpace(pc.PageNumPos)),
+				Format:   strings.ToLower(strings.TrimSpace(pc.PageNumFormat)),
+				SideChar: side,
+			}
+		}
+		updated++
+	}
+	return updated
 }
 
 func insertImageInTable(t *Table, marker string, img *Image) bool {

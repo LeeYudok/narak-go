@@ -56,7 +56,8 @@ func TestEditAdvancedFormHWPAndHWPX(t *testing.T) {
 				"label_cells": [{"label": "성명", "value": "홍길동"}],
 				"checkboxes": [{"label": "동의", "checked": true}],
 				"table_rows": [{"table_index": 0, "append_rows": [["추가", "완료"]]}],
-				"images": [{"marker": "{{SEAL}}", "path": "seal.png", "width_mm": 15, "height_mm": 15}]
+				"images": [{"marker": "{{SEAL}}", "path": "seal.png", "width_mm": 15, "height_mm": 15}],
+				"page_controls": {"header": "양식 머리말", "footer": "양식 꼬리말", "page_num": true}
 			}`
 			if err := os.WriteFile(specPath, []byte(spec), 0o600); err != nil {
 				t.Fatal(err)

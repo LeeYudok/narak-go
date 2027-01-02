@@ -73,3 +73,30 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 		t.Fatal("expected -strict to fail on overflowing table")
 	}
 }
+
+func TestAllFivePresetsStrictValidateAndPreview(t *testing.T) {
+	dir := t.TempDir()
+	for _, preset := range []string{"official", "summary", "plan", "press", "minutes"} {
+		t.Run(preset, func(t *testing.T) {
+			specPath := filepath.Join("testdata", "compose", preset+".json")
+			outPath := filepath.Join(dir, preset+".hwpx")
+			prevDir := filepath.Join(dir, "prev-"+preset)
+			pdfPath := filepath.Join(dir, preset+".pdf")
+			if err := runCompose([]string{"-spec", specPath, "-o", outPath, "-preview", prevDir}); err != nil {
+				t.Fatalf("compose %s: %v", preset, err)
+			}
+			if err := runValidate([]string{"-strict", outPath}); err != nil {
+				t.Fatalf("validate -strict %s: %v", preset, err)
+			}
+			if err := runPreview([]string{"-o", prevDir, "-pdf", pdfPath, outPath}); err != nil {
+				t.Fatalf("preview %s: %v", preset, err)
+			}
+			for _, f := range []string{filepath.Join(prevDir, "page-01.svg"), filepath.Join(prevDir, "index.html"), pdfPath} {
+				info, err := os.Stat(f)
+				if err != nil || info.Size() == 0 {
+					t.Fatalf("expected non-empty output %s: err=%v", f, err)
+				}
+			}
+		})
+	}
+}

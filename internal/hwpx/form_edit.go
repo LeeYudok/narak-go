@@ -191,7 +191,21 @@ func ApplyFormEdits(input []byte, plan docir.FormEditPlan) ([]byte, docir.FormEd
 		edited["Contents/content.hpf"] = []byte(hpfStr)
 	}
 
-	// 5. Literal text replacements
+	// 5. Page controls (header / footer / page number) on section0
+	if plan.PageControls != nil && len(sectionNames) > 0 {
+		sec0 := sectionNames[0]
+		out, changed, updated, err := applyPageControlsInSection(sectionData[sec0], plan.PageControls)
+		if err != nil {
+			return nil, summary, fmt.Errorf("hwpx: %s: %w", sec0, err)
+		}
+		if changed {
+			sectionData[sec0] = out
+			edited[sec0] = out
+		}
+		summary.PageControlsUpdated += updated
+	}
+
+	// 6. Literal text replacements
 	if len(plan.Replacements) > 0 {
 		editor, err := docir.NewTextEditor(plan.Replacements)
 		if err != nil {
@@ -311,6 +325,56 @@ func toggleCheckboxInSection(data []byte, label string, checked bool) ([]byte, b
 	depth := 0
 	matched := false
 
+	flushSpans := func(p *editParagraph) {
+		if matched || len(p.spans) == 0 {
+			p.spans = p.spans[:0]
+			return
+		}
+		joined := make([]string, len(p.spans))
+		for i, sp := range p.spans {
+			joined[i] = sp.text
+		}
+		full := strings.Join(joined, "")
+		updated, ok := docir.ToggleCheckboxInText(full, label, checked)
+		if ok {
+			// Find the single changed region (prefix + changed + suffix).
+			pref := 0
+			for pref < len(full) && pref < len(updated) && full[pref] == updated[pref] {
+				pref++
+			}
+			oldEnd, newEnd := len(full), len(updated)
+			for oldEnd > pref && newEnd > pref && full[oldEnd-1] == updated[newEnd-1] {
+				oldEnd--
+				newEnd--
+			}
+			newChunk := updated[pref:newEnd]
+			// Map [pref, oldEnd) back onto p.spans, preserving label runs untouched.
+			offset := 0
+			inserted := false
+			for _, sp := range p.spans {
+				spStart := offset
+				spEnd := offset + len(sp.text)
+				offset = spEnd
+				if spEnd <= pref || spStart >= oldEnd {
+					continue
+				}
+				localStart := max(pref-spStart, 0)
+				localEnd := min(oldEnd-spStart, len(sp.text))
+				var repl string
+				if !inserted {
+					repl = sp.text[:localStart] + newChunk + sp.text[localEnd:]
+					inserted = true
+				} else {
+					repl = sp.text[:localStart] + sp.text[localEnd:]
+				}
+				patches = append(patches, xmlPatch{sp.start, sp.end, docir.EscapeXML(repl)})
+			}
+			p.changed = true
+			matched = true
+		}
+		p.spans = p.spans[:0]
+	}
+
 	for {
 		start := int(dec.InputOffset())
 		tok, err := dec.Token()
@@ -325,6 +389,9 @@ func toggleCheckboxInSection(data []byte, label string, checked bool) ([]byte, b
 		case xml.StartElement:
 			depth++
 			if t.Name.Local == "p" {
+				if len(stack) > 0 {
+					flushSpans(&stack[len(stack)-1])
+				}
 				stack = append(stack, editParagraph{depth: depth})
 			} else if len(stack) > 0 {
 				p := &stack[len(stack)-1]
@@ -332,6 +399,8 @@ func toggleCheckboxInSection(data []byte, label string, checked bool) ([]byte, b
 					p.cacheStart = start
 				} else if t.Name.Local == "t" {
 					p.textDepth = depth
+				} else if t.Name.Local == "tab" || t.Name.Local == "lineBreak" || t.Name.Local == "tbl" || t.Name.Local == "pic" {
+					flushSpans(p)
 				}
 			}
 		case xml.EndElement:
@@ -344,20 +413,14 @@ func toggleCheckboxInSection(data []byte, label string, checked bool) ([]byte, b
 					p.caches = append(p.caches, xmlPatch{start: p.cacheStart, end: end})
 				}
 				if p.depth == depth {
-					if !matched && len(p.spans) > 0 {
-						for _, sp := range p.spans {
-							if updated, ok := docir.ToggleCheckboxInText(sp.text, label, checked); ok {
-								patches = append(patches, xmlPatch{sp.start, sp.end, docir.EscapeXML(updated)})
-								p.changed = true
-								matched = true
-								break
-							}
-						}
-					}
+					flushSpans(p)
 					if p.changed {
 						patches = append(patches, p.caches...)
 					}
 					stack = stack[:len(stack)-1]
+					if p.changed && len(stack) > 0 {
+						stack[len(stack)-1].changed = true
+					}
 				}
 			}
 			depth--
@@ -405,22 +468,27 @@ type editTableSpan struct {
 	rows           []editRowSpan
 }
 
+type editTableBuild struct {
+	tbl         editTableSpan
+	depth       int
+	activeRow   *editRowSpan
+	rowDepth    int
+	activeCell  *editCellSpan
+	cellDepth   int
+	inTextDepth int
+	cacheStart  int
+	cacheDepth  int
+	cellText    strings.Builder
+	curTStart   int
+	curTTag     string
+	curFirstT   bool
+}
+
 func parseTablesFromSection(data []byte) ([]editTableSpan, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var tables []editTableSpan
-	var tblStack []editTableSpan
-	var activeRow *editRowSpan
-	var activeCell *editCellSpan
+	var tblStack []*editTableBuild
 	depth := 0
-	tblDepth := 0
-	rowDepth := 0
-	cellDepth := 0
-	inTextDepth := 0
-	cacheStart := 0
-	cacheDepth := 0
-	var cellText strings.Builder
-	curTStart, curTTag := 0, ""
-	curFirstT := false
 
 	for {
 		start := int(dec.InputOffset())
@@ -435,108 +503,118 @@ func parseTablesFromSection(data []byte) ([]editTableSpan, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			depth++
-			switch t.Name.Local {
-			case "tbl":
+			if t.Name.Local == "tbl" {
 				rowCnt, _ := strconv.Atoi(xmlAttr(t, "rowCnt"))
-				tblStack = append(tblStack, editTableSpan{start: start, openTagEnd: end, rowCnt: rowCnt})
-				if len(tblStack) == 1 {
-					tblDepth = depth
-				}
+				tblStack = append(tblStack, &editTableBuild{
+					tbl:   editTableSpan{start: start, openTagEnd: end, rowCnt: rowCnt},
+					depth: depth,
+				})
+				continue
+			}
+			if len(tblStack) == 0 {
+				continue
+			}
+			top := tblStack[len(tblStack)-1]
+			switch t.Name.Local {
 			case "sz":
-				if len(tblStack) == 1 && depth == tblDepth+1 {
+				if depth == top.depth+1 {
 					h, _ := strconv.Atoi(xmlAttr(t, "height"))
-					tblStack[0].szStart = start
-					tblStack[0].szEnd = end
-					tblStack[0].height = h
+					top.tbl.szStart = start
+					top.tbl.szEnd = end
+					top.tbl.height = h
 				}
 			case "tr":
-				if len(tblStack) == 1 && depth == tblDepth+1 {
-					activeRow = &editRowSpan{start: start}
-					rowDepth = depth
+				if depth == top.depth+1 {
+					top.activeRow = &editRowSpan{start: start}
+					top.rowDepth = depth
 				}
 			case "tc":
-				if len(tblStack) == 1 && activeRow != nil && depth == rowDepth+1 {
-					activeCell = &editCellSpan{start: start, rowSpan: 1, colSpan: 1}
-					cellDepth = depth
-					cellText.Reset()
+				if top.activeRow != nil && depth == top.rowDepth+1 {
+					top.activeCell = &editCellSpan{start: start, rowSpan: 1, colSpan: 1}
+					top.cellDepth = depth
+					top.cellText.Reset()
 				}
 			case "cellAddr":
-				if activeCell != nil && depth == cellDepth+1 {
-					activeCell.col, _ = strconv.Atoi(xmlAttr(t, "colAddr"))
-					activeCell.row, _ = strconv.Atoi(xmlAttr(t, "rowAddr"))
+				if top.activeCell != nil && depth == top.cellDepth+1 {
+					top.activeCell.col, _ = strconv.Atoi(xmlAttr(t, "colAddr"))
+					top.activeCell.row, _ = strconv.Atoi(xmlAttr(t, "rowAddr"))
 				}
 			case "cellSpan":
-				if activeCell != nil && depth == cellDepth+1 {
+				if top.activeCell != nil && depth == top.cellDepth+1 {
 					if cs, err := strconv.Atoi(xmlAttr(t, "colSpan")); err == nil && cs >= 1 {
-						activeCell.colSpan = cs
+						top.activeCell.colSpan = cs
 					}
 					if rs, err := strconv.Atoi(xmlAttr(t, "rowSpan")); err == nil && rs >= 1 {
-						activeCell.rowSpan = rs
+						top.activeCell.rowSpan = rs
 					}
 				}
 			case "linesegarray", "lineSegArray":
-				if activeCell != nil && cacheDepth == 0 {
-					cacheStart = start
-					cacheDepth = depth
+				if top.activeCell != nil && top.cacheDepth == 0 {
+					top.cacheStart = start
+					top.cacheDepth = depth
 				}
 			case "t":
-				if activeCell != nil && inTextDepth == 0 {
-					inTextDepth = depth
-					curTStart = start
-					curTTag = rawElementTag(data[start:end], t.Name.Local)
-					curFirstT = !activeCell.hasFirstT
+				if top.activeCell != nil && top.inTextDepth == 0 {
+					top.inTextDepth = depth
+					top.curTStart = start
+					top.curTTag = rawElementTag(data[start:end], t.Name.Local)
+					top.curFirstT = !top.activeCell.hasFirstT
 				}
 			}
 		case xml.EndElement:
-			if activeCell != nil {
-				if inTextDepth == depth && t.Name.Local == "t" {
-					if curFirstT {
-						activeCell.firstTStart = curTStart
-						activeCell.firstTEnd = end
-						activeCell.firstTTag = curTTag
-						activeCell.hasFirstT = true
-					} else {
-						activeCell.extraTSpans = append(activeCell.extraTSpans, xmlPatch{
-							start: curTStart,
-							end:   end,
-							text:  "<" + curTTag + "/>",
-						})
+			if len(tblStack) > 0 {
+				top := tblStack[len(tblStack)-1]
+				if top.activeCell != nil {
+					if top.inTextDepth == depth && t.Name.Local == "t" {
+						if top.curFirstT {
+							top.activeCell.firstTStart = top.curTStart
+							top.activeCell.firstTEnd = end
+							top.activeCell.firstTTag = top.curTTag
+							top.activeCell.hasFirstT = true
+						} else {
+							top.activeCell.extraTSpans = append(top.activeCell.extraTSpans, xmlPatch{
+								start: top.curTStart,
+								end:   end,
+								text:  "<" + top.curTTag + "/>",
+							})
+						}
+						top.inTextDepth = 0
 					}
-					inTextDepth = 0
+					if top.cacheDepth == depth && (t.Name.Local == "linesegarray" || t.Name.Local == "lineSegArray") {
+						top.activeCell.cachePatches = append(top.activeCell.cachePatches, xmlPatch{start: top.cacheStart, end: end})
+						top.cacheDepth = 0
+					}
+					if top.cellDepth == depth && t.Name.Local == "tc" {
+						top.activeCell.end = end
+						top.activeCell.text = top.cellText.String()
+						top.activeRow.cells = append(top.activeRow.cells, *top.activeCell)
+						top.activeCell = nil
+						top.cellDepth = 0
+					}
 				}
-				if cacheDepth == depth && (t.Name.Local == "linesegarray" || t.Name.Local == "lineSegArray") {
-					activeCell.cachePatches = append(activeCell.cachePatches, xmlPatch{start: cacheStart, end: end})
-					cacheDepth = 0
+				if top.activeRow != nil && top.rowDepth == depth && t.Name.Local == "tr" {
+					top.activeRow.end = end
+					top.tbl.rows = append(top.tbl.rows, *top.activeRow)
+					top.activeRow = nil
+					top.rowDepth = 0
 				}
-				if cellDepth == depth && t.Name.Local == "tc" {
-					activeCell.end = end
-					activeCell.text = cellText.String()
-					activeRow.cells = append(activeRow.cells, *activeCell)
-					activeCell = nil
-					cellDepth = 0
+				if top.depth == depth && t.Name.Local == "tbl" {
+					top.tbl.end = end
+					tables = append(tables, top.tbl)
+					tblStack = tblStack[:len(tblStack)-1]
 				}
-			}
-			if activeRow != nil && rowDepth == depth && t.Name.Local == "tr" {
-				activeRow.end = end
-				tblStack[0].rows = append(tblStack[0].rows, *activeRow)
-				activeRow = nil
-				rowDepth = 0
-			}
-			if len(tblStack) > 0 && t.Name.Local == "tbl" {
-				if len(tblStack) == 1 {
-					tblStack[0].end = end
-					tables = append(tables, tblStack[0])
-					tblDepth = 0
-				}
-				tblStack = tblStack[:len(tblStack)-1]
 			}
 			depth--
 		case xml.CharData:
-			if activeCell != nil && inTextDepth == depth {
-				cellText.Write(t)
+			if len(tblStack) > 0 {
+				top := tblStack[len(tblStack)-1]
+				if top.activeCell != nil && top.inTextDepth == depth {
+					top.cellText.Write(t)
+				}
 			}
 		}
 	}
+	sort.Slice(tables, func(i, j int) bool { return tables[i].start < tables[j].start })
 	return tables, nil
 }
 
@@ -842,18 +920,86 @@ func cloneRowWithValues(rowXML string, newRow int, vals []string) string {
 	return replaceRowAddr(string(patched), newRow)
 }
 
+type runEntry struct {
+	runStart, runEnd int
+	charPr           string
+	text             string
+	hasText          bool
+	hasControl       bool
+}
+
 func insertImageInSection(data []byte, marker, binID string, picID int, w, h uint32) ([]byte, bool, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	var stack []editParagraph
+	type paraRuns struct {
+		depth      int
+		runs       []runEntry
+		cacheStart int
+		caches     []xmlPatch
+		changed    bool
+		inRun      bool
+		cur        runEntry
+		inTextD    int
+		textBuf    strings.Builder
+	}
+	var stack []paraRuns
 	depth := 0
-	runStart, runEnd := 0, 0
-	runCharPr := "0"
-	inRun := false
-	inTextDepth := 0
-	var runText strings.Builder
-	var curSpans []textSpan
 	matched := false
 	var patches []xmlPatch
+
+	flushRuns := func(p *paraRuns) {
+		if matched || len(p.runs) == 0 {
+			p.runs = p.runs[:0]
+			return
+		}
+		var joined strings.Builder
+		for _, r := range p.runs {
+			joined.WriteString(r.text)
+		}
+		full := joined.String()
+		idx := strings.Index(full, marker)
+		if idx < 0 {
+			p.runs = p.runs[:0]
+			return
+		}
+		mEnd := idx + len(marker)
+		startIdx, endIdx := -1, -1
+		prefix, suffix := "", ""
+		offset := 0
+		for i, r := range p.runs {
+			rStart := offset
+			rEnd := offset + len(r.text)
+			offset = rEnd
+			if startIdx < 0 && idx < rEnd {
+				startIdx = i
+				prefix = r.text[:idx-rStart]
+			}
+			if mEnd <= rEnd {
+				endIdx = i
+				suffix = r.text[mEnd-rStart:]
+				break
+			}
+		}
+		if startIdx >= 0 && endIdx >= startIdx {
+			var picBuf strings.Builder
+			if prefix != "" {
+				fmt.Fprintf(&picBuf, `<hp:run charPrIDRef="%s"><hp:t>%s</hp:t></hp:run>`, docir.EscapeXML(p.runs[startIdx].charPr), docir.EscapeXML(prefix))
+			}
+			fmt.Fprintf(&picBuf, `<hp:run charPrIDRef="%s">`, docir.EscapeXML(p.runs[startIdx].charPr))
+			writePicXML(&picBuf, binID, picID, w, h)
+			picBuf.WriteString(`<hp:t/></hp:run>`)
+			if suffix != "" {
+				fmt.Fprintf(&picBuf, `<hp:run charPrIDRef="%s"><hp:t>%s</hp:t></hp:run>`, docir.EscapeXML(p.runs[endIdx].charPr), docir.EscapeXML(suffix))
+			}
+			patches = append(patches, xmlPatch{
+				start: p.runs[startIdx].runStart,
+				end:   p.runs[endIdx].runEnd,
+				text:  picBuf.String(),
+			})
+			p.changed = true
+			matched = true
+		}
+		p.runs = p.runs[:0]
+	}
 
 	for {
 		start := int(dec.InputOffset())
@@ -869,65 +1015,66 @@ func insertImageInSection(data []byte, marker, binID string, picID int, w, h uin
 		case xml.StartElement:
 			depth++
 			if t.Name.Local == "p" {
-				stack = append(stack, editParagraph{depth: depth})
+				if len(stack) > 0 {
+					flushRuns(&stack[len(stack)-1])
+				}
+				stack = append(stack, paraRuns{depth: depth})
 			} else if len(stack) > 0 {
 				p := &stack[len(stack)-1]
 				if depth == p.depth+1 && isLayoutCache(t.Name) {
 					p.cacheStart = start
 				} else if depth == p.depth+1 && t.Name.Local == "run" {
-					inRun = true
-					runStart = start
-					runCharPr = xmlAttr(t, "charPrIDRef")
-					if runCharPr == "" {
-						runCharPr = "0"
+					cp := xmlAttr(t, "charPrIDRef")
+					if cp == "" {
+						cp = "0"
 					}
-					runText.Reset()
-					curSpans = nil
-				} else if inRun && t.Name.Local == "t" {
-					inTextDepth = depth
+					p.inRun = true
+					p.cur = runEntry{runStart: start, charPr: cp}
+					p.textBuf.Reset()
+				} else if p.inRun && t.Name.Local == "t" {
+					p.inTextD = depth
+					p.cur.hasText = true
+				} else if p.inRun && (t.Name.Local == "tbl" || t.Name.Local == "pic" || t.Name.Local == "ctrl" || t.Name.Local == "secPr" || t.Name.Local == "tab" || t.Name.Local == "lineBreak") {
+					p.cur.hasControl = true
 				}
 			}
 		case xml.EndElement:
 			if len(stack) > 0 {
 				p := &stack[len(stack)-1]
-				if inTextDepth == depth && t.Name.Local == "t" {
-					inTextDepth = 0
+				if p.inRun && p.inTextD == depth && t.Name.Local == "t" {
+					p.inTextD = 0
 				}
-				if inRun && depth == p.depth+1 && t.Name.Local == "run" {
-					runEnd = end
-					if !matched && strings.Contains(runText.String(), marker) && len(curSpans) > 0 {
-						before, after, _ := strings.Cut(runText.String(), marker)
-						var picBuf strings.Builder
-						if before != "" {
-							fmt.Fprintf(&picBuf, `<hp:run charPrIDRef="%s"><hp:t>%s</hp:t></hp:run>`, docir.EscapeXML(runCharPr), docir.EscapeXML(before))
-						}
-						fmt.Fprintf(&picBuf, `<hp:run charPrIDRef="%s">`, docir.EscapeXML(runCharPr))
-						writePicXML(&picBuf, binID, picID, w, h)
-						picBuf.WriteString(`<hp:t/></hp:run>`)
-						if after != "" {
-							fmt.Fprintf(&picBuf, `<hp:run charPrIDRef="%s"><hp:t>%s</hp:t></hp:run>`, docir.EscapeXML(runCharPr), docir.EscapeXML(after))
-						}
-						patches = append(patches, xmlPatch{start: runStart, end: runEnd, text: picBuf.String()})
-						p.changed = true
-						matched = true
+				if p.inRun && depth == p.depth+1 && t.Name.Local == "run" {
+					p.cur.runEnd = end
+					p.cur.text = p.textBuf.String()
+					p.inRun = false
+					if p.cur.hasControl || !p.cur.hasText {
+						flushRuns(p)
+					} else {
+						p.runs = append(p.runs, p.cur)
 					}
-					inRun = false
 				}
 				if depth == p.depth+1 && isLayoutCache(t.Name) {
 					p.caches = append(p.caches, xmlPatch{start: p.cacheStart, end: end})
 				}
 				if p.depth == depth {
+					flushRuns(p)
 					if p.changed {
 						patches = append(patches, p.caches...)
 					}
 					stack = stack[:len(stack)-1]
+					if p.changed && len(stack) > 0 {
+						stack[len(stack)-1].changed = true
+					}
 				}
 			}
 			depth--
 		case xml.CharData:
-			if inRun && inTextDepth == depth && end > start {
-				runText.Write(t)
-				curSpans = append(curSpans, textSpan{start, end, string(t)})
+			if len(stack) > 0 {
+				p := &stack[len(stack)-1]
+				if p.inRun && p.inTextD == depth {
+					p.textBuf.Write(t)
+				}
 			}
 		}
 	}
@@ -936,4 +1083,111 @@ func insertImageInSection(data []byte, marker, binID string, picID int, w, h uin
 	}
 	out, err := applyPatches(data, patches)
 	return out, true, err
+}
+
+func applyPageControlsInSection(data []byte, pc *docir.PageControlEdit) ([]byte, bool, int, error) {
+	if pc == nil || (pc.Header == nil && pc.Footer == nil && pc.PageNum == nil) {
+		return data, false, 0, nil
+	}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	var patches []xmlPatch
+	secPrEnd := -1
+	ctrlStart, ctrlDepth := -1, 0
+	depth := 0
+	updated := 0
+
+	wantRemove := func(local string) bool {
+		switch local {
+		case "header":
+			return pc.Header != nil
+		case "footer":
+			return pc.Footer != nil
+		case "pageNum":
+			return pc.PageNum != nil
+		default:
+			return false
+		}
+	}
+	removedCtrlDepth := 0
+	removedStarts := make(map[int]bool)
+
+	for {
+		start := int(dec.InputOffset())
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, false, 0, err
+		}
+		end := int(dec.InputOffset())
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			if t.Name.Local == "ctrl" && ctrlStart < 0 {
+				ctrlStart = start
+				ctrlDepth = depth
+			} else if ctrlStart >= 0 && depth == ctrlDepth+1 && wantRemove(t.Name.Local) {
+				removedCtrlDepth = ctrlDepth
+			}
+		case xml.EndElement:
+			if t.Name.Local == "secPr" && secPrEnd < 0 {
+				secPrEnd = end
+			}
+			if ctrlStart >= 0 && depth == ctrlDepth && t.Name.Local == "ctrl" {
+				if removedCtrlDepth == ctrlDepth && !removedStarts[ctrlStart] {
+					patches = append(patches, xmlPatch{start: ctrlStart, end: end, text: ""})
+					removedStarts[ctrlStart] = true
+				}
+				ctrlStart = -1
+				ctrlDepth = 0
+				removedCtrlDepth = 0
+			}
+			depth--
+		}
+	}
+
+	if secPrEnd < 0 {
+		return data, false, 0, fmt.Errorf("hwpx: missing secPr element in section0.xml")
+	}
+
+	var inject strings.Builder
+	if pc.Header != nil {
+		if *pc.Header != "" {
+			fmt.Fprintf(&inject, `<hp:ctrl><hp:header id="91" applyPageType="BOTH"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="9101" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:t>%s</hp:t></hp:run></hp:p></hp:subList></hp:header></hp:ctrl>`, docir.EscapeXML(*pc.Header))
+		}
+		updated++
+	}
+	if pc.Footer != nil {
+		if *pc.Footer != "" {
+			fmt.Fprintf(&inject, `<hp:ctrl><hp:footer id="92" applyPageType="BOTH"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="BOTTOM" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0"><hp:p id="9201" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:t>%s</hp:t></hp:run></hp:p></hp:subList></hp:footer></hp:ctrl>`, docir.EscapeXML(*pc.Footer))
+		}
+		updated++
+	}
+	if pc.PageNum != nil {
+		if *pc.PageNum {
+			pos := strings.ToUpper(strings.TrimSpace(pc.PageNumPos))
+			if pos == "" {
+				pos = "BOTTOM_CENTER"
+			}
+			format := strings.ToUpper(strings.TrimSpace(pc.PageNumFormat))
+			if format == "" {
+				format = "DIGIT"
+			}
+			side := "-"
+			if pc.PageNumSideChar != nil {
+				side = *pc.PageNumSideChar
+			}
+			fmt.Fprintf(&inject, `<hp:ctrl><hp:pageNum pos="%s" formatType="%s" sideChar="%s"/></hp:ctrl>`, pos, format, docir.EscapeXML(side))
+		}
+		updated++
+	}
+	if inject.Len() > 0 {
+		patches = append(patches, xmlPatch{start: secPrEnd, end: secPrEnd, text: inject.String()})
+	}
+	if len(patches) == 0 {
+		return data, false, updated, nil
+	}
+	out, err := applyPatches(data, patches)
+	return out, true, updated, err
 }

@@ -98,3 +98,27 @@ func TestApplyFormEditsValidationAndUnsafeDelete(t *testing.T) {
 		t.Fatalf("expected FormEditErrUnsafeRowDelete, got %v", err)
 	}
 }
+
+func TestApplyFormEditsPageControls(t *testing.T) {
+	hdr := "새 머리말"
+	ftr := "새 꼬리말"
+	pn := true
+	side := "-"
+	doc := &Document{Sections: []Section{{Name: "section0", Blocks: []Block{{Paragraph: &Paragraph{Text: "본문"}}}}}}
+	summary, err := ApplyFormEditsToDocument(doc, FormEditPlan{
+		PageControls: &PageControlEdit{
+			Header: &hdr, Footer: &ftr, PageNum: &pn,
+			PageNumPos: "top_right", PageNumFormat: "roman_capital", PageNumSideChar: &side,
+		},
+	})
+	if err != nil {
+		t.Fatalf("ApplyFormEditsToDocument: %v", err)
+	}
+	if summary.PageControlsUpdated != 3 {
+		t.Fatalf("updated = %d, want 3", summary.PageControlsUpdated)
+	}
+	sec := doc.Sections[0]
+	if sec.Header != hdr || sec.Footer != ftr || !sec.PageNum || sec.PageNumDef == nil || sec.PageNumDef.Pos != "top_right" {
+		t.Fatalf("unexpected section controls: %+v", sec)
+	}
+}

@@ -20,6 +20,7 @@ type (
 	CheckboxEdit    = docir.CheckboxEdit
 	TableRowEdit    = docir.TableRowEdit
 	ImageInsertEdit = docir.ImageInsertEdit
+	PageControlEdit = docir.PageControlEdit
 	FormEditSummary = docir.FormEditSummary
 	FormEditError   = docir.FormEditError
 	FormEditErrKind = docir.FormEditErrKind
