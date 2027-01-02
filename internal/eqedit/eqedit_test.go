@@ -44,6 +44,21 @@ func TestToLaTeX(t *testing.T) {
 		{"bmatrix", "bmatrix {x # y}", `\begin{bmatrix}x \\ y\end{bmatrix}`},
 		{"cases", "cases {x # -x}", `\begin{cases}x \\ -x\end{cases}`},
 		{"nested fraction", "{a over b} over {c over d}", `\frac{\frac{a}{b}}{\frac{c}{d}}`},
+		{"issue-505 frac inside cases", "g(x)= {cases{{1} over {2} x ^{2}&(0 LEQ x LEQ 2)#eqalign{# ``````x}&eqalign{# (x<0~또는~x>2)}}}", `g(x)=\begin{cases}\frac{1}{2}x^{2} & (0\le x\le2) \\ x & (x<0 또는 x>2)\end{cases}`},
+		{"issue-505 eqalign cases", "f(x)= {cases{x ^{3} +ax+b&(x<1)#eqalign{# bx+4}&eqalign{# (x GEQ 1)}}}", `f(x)=\begin{cases}x^{3}+ax+b & (x<1) \\ bx+4 & (x\ge1)\end{cases}`},
+		{"from to inside cases", "cases {sum from {i=1} to {n} i # 0}", `\begin{cases}\sum_{i=1}^{n}i \\ 0\end{cases}`},
+		{"eqalign multi row", "eqalign {a &= 1 # b &= 2}", `a & =1 \\ b & =2`},
+		{"eqalign bare", "eqalign x", `x`},
+		{"pile", "pile {a # b}", `\begin{array}{c}a \\ b\end{array}`},
+		{"cpile", "cpile {a # b}", `\begin{array}{c}a \\ b\end{array}`},
+		{"lpile", "lpile {a # b}", `\begin{array}{l}a \\ b\end{array}`},
+		{"rpile", "rpile {a # b}", `\begin{array}{r}a \\ b\end{array}`},
+		{"pile bare", "pile x", `x`},
+		{"dmatrix", "dmatrix {a & b # c & d}", `\begin{vmatrix}a & b \\ c & d\end{vmatrix}`},
+		{"choose", "n choose k", `\binom{n}{k}`},
+		{"atop", "a atop b", `{a \atop b}`},
+		{"left right none", "left { x right none", `\left\{x\right.`},
+		{"extra symbols", "A union B inter C cong D neg E land F lor G", `A\cup B\cap C\cong D\neg E\land F\lor G`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

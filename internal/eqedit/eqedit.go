@@ -39,6 +39,9 @@ var greekAndSymbols = map[string]string{
 	"rightarrow": `\rightarrow`, "leftarrow": `\leftarrow`, "leftrightarrow": `\leftrightarrow`,
 	"Rightarrow": `\Rightarrow`, "Leftarrow": `\Leftarrow`, "Leftrightarrow": `\Leftrightarrow`,
 	"prime": "'", "deg": `^\circ`, "circ": `\circ`, "angle": `\angle`, "perp": `\perp`, "parallel": `\parallel`,
+	"union": `\cup`, "inter": `\cap`, "lnot": `\neg`, "neg": `\neg`, "land": `\land`, "lor": `\lor`,
+	"cong": `\cong`, "ll": `\ll`, "gg": `\gg`, "sub": `\subset`, "sup": `\supset`,
+	"subeq": `\subseteq`, "supeq": `\supseteq`,
 }
 
 // accents maps EqEdit accent/decoration commands to LaTeX wrappers.
@@ -186,26 +189,48 @@ func (p *parser) parseSeq(stopWord string, parts []string) []string {
 				p.next()
 				continue
 			}
-			switch strings.ToLower(t.val) {
-			case "over":
-				p.next()
-				num := popLastTerm(&parts)
-				den := p.parseTerm()
-				parts = append(parts, `\frac{`+num+`}{`+den+`}`)
-				continue
-			case "from":
-				p.next()
-				parts = append(parts, `_{`+p.parseArg()+`}`)
-				continue
-			case "to":
-				p.next()
-				parts = append(parts, `^{`+p.parseArg()+`}`)
+			if p.parseInfix(t.val, &parts) {
 				continue
 			}
 		}
 		parts = append(parts, p.parsePrimary())
 	}
 	return parts
+}
+
+// parseInfix handles infix EqEdit operators (over, atop, choose, from, to)
+// uniformly across sequences, matrices/cases, eqalign, and pile blocks.
+func (p *parser) parseInfix(word string, parts *[]string) bool {
+	switch strings.ToLower(word) {
+	case "over":
+		p.next()
+		num := popLastTerm(parts)
+		den := p.parseTerm()
+		*parts = append(*parts, `\frac{`+num+`}{`+den+`}`)
+		return true
+	case "atop":
+		p.next()
+		num := popLastTerm(parts)
+		den := p.parseTerm()
+		*parts = append(*parts, `{`+num+` \atop `+den+`}`)
+		return true
+	case "choose":
+		p.next()
+		num := popLastTerm(parts)
+		den := p.parseTerm()
+		*parts = append(*parts, `\binom{`+num+`}{`+den+`}`)
+		return true
+	case "from":
+		p.next()
+		*parts = append(*parts, `_{`+p.parseArg()+`}`)
+		return true
+	case "to":
+		p.next()
+		*parts = append(*parts, `^{`+p.parseArg()+`}`)
+		return true
+	default:
+		return false
+	}
 }
 
 // parseTerm parses one argument together with its trailing subscripts and superscripts.
@@ -274,6 +299,16 @@ func (p *parser) parseWord(word string) string {
 		return escapeDelim(p.next().val)
 	case "matrix", "pmatrix", "bmatrix", "vmatrix", "cases":
 		return p.parseEnv(low)
+	case "dmatrix":
+		return p.parseEnv("vmatrix")
+	case "eqalign":
+		return p.parseEqAlign()
+	case "pile", "cpile":
+		return p.parsePile("c")
+	case "lpile":
+		return p.parsePile("l")
+	case "rpile":
+		return p.parsePile("r")
 	}
 	if cmd, ok := accents[low]; ok {
 		return cmd + `{` + p.parseArg() + `}`
@@ -347,9 +382,14 @@ func (p *parser) parseEnv(env string) string {
 			}
 			continue
 		}
-		if t.kind == tokWord && isStyleWord(t.val) {
-			p.next()
-			continue
+		if t.kind == tokWord {
+			if isStyleWord(t.val) {
+				p.next()
+				continue
+			}
+			if p.parseInfix(t.val, &cell) {
+				continue
+			}
 		}
 		cell = append(cell, p.parsePrimary())
 	}
@@ -362,9 +402,116 @@ func (p *parser) parseEnv(env string) string {
 	return `\begin{` + env + `}` + strings.Join(rows, ` \\ `) + `\end{` + env + `}`
 }
 
+// parseEqAlign handles Hancom's eqalign modifier. When used without braces
+// (e.g. "cases {eqalign x & y}"), it acts as a no-op alignment hint. When
+// followed by "{...}", it parses "#"-separated rows, dropping empty
+// leading/trailing rows produced by Hancom's "eqalign{# x}" padding idiom.
+func (p *parser) parseEqAlign() string {
+	for !p.eof() && p.peek().kind == tokSpace {
+		p.next()
+	}
+	if p.eof() || p.peek().kind != tokLBrace {
+		return ""
+	}
+	p.next() // consume '{'
+	var rows []string
+	var cell []string
+	flushRow := func() {
+		r := strings.TrimSpace(joinLaTeX(cell))
+		cell = nil
+		if r != "" {
+			rows = append(rows, r)
+		}
+	}
+	for !p.eof() && p.peek().kind != tokRBrace {
+		t := p.peek()
+		if t.kind == tokPunct && t.val == "#" {
+			p.next()
+			flushRow()
+			continue
+		}
+		if t.kind == tokPunct && t.val == "&" {
+			p.next()
+			cell = append(cell, " & ")
+			continue
+		}
+		if t.kind == tokSpace {
+			p.next()
+			if len(cell) > 0 && cell[len(cell)-1] != " " {
+				cell = append(cell, " ")
+			}
+			continue
+		}
+		if t.kind == tokWord {
+			if isStyleWord(t.val) {
+				p.next()
+				continue
+			}
+			if p.parseInfix(t.val, &cell) {
+				continue
+			}
+		}
+		cell = append(cell, p.parsePrimary())
+	}
+	if !p.eof() && p.peek().kind == tokRBrace {
+		p.next()
+	}
+	flushRow()
+	return strings.Join(rows, ` \\ `)
+}
+
+// parsePile converts pile/lpile/rpile/cpile blocks into a single-column LaTeX array.
+func (p *parser) parsePile(align string) string {
+	for !p.eof() && p.peek().kind == tokSpace {
+		p.next()
+	}
+	if p.eof() || p.peek().kind != tokLBrace {
+		return ""
+	}
+	p.next() // consume '{'
+	var rows []string
+	var cell []string
+	flushRow := func() {
+		rows = append(rows, strings.TrimSpace(joinLaTeX(cell)))
+		cell = nil
+	}
+	for !p.eof() && p.peek().kind != tokRBrace {
+		t := p.peek()
+		if t.kind == tokPunct && t.val == "#" {
+			p.next()
+			flushRow()
+			continue
+		}
+		if t.kind == tokSpace {
+			p.next()
+			if len(cell) > 0 && cell[len(cell)-1] != " " {
+				cell = append(cell, " ")
+			}
+			continue
+		}
+		if t.kind == tokWord {
+			if isStyleWord(t.val) {
+				p.next()
+				continue
+			}
+			if p.parseInfix(t.val, &cell) {
+				continue
+			}
+		}
+		cell = append(cell, p.parsePrimary())
+	}
+	if !p.eof() && p.peek().kind == tokRBrace {
+		p.next()
+	}
+	if len(cell) > 0 {
+		flushRow()
+	}
+	return `\begin{array}{` + align + `}` + strings.Join(rows, ` \\ `) + `\end{array}`
+}
+
 func isStyleWord(word string) bool {
 	switch strings.ToLower(word) {
-	case "rm", "it", "bold", "boldit", "nobold", "nonitalic", "eqalign":
+	case "rm", "it", "bold", "boldit", "nobold", "nonitalic":
 		return true
 	default:
 		return false
@@ -391,6 +538,9 @@ func popLastTerm(parts *[]string) string {
 }
 
 func escapeDelim(d string) string {
+	if strings.EqualFold(d, "none") {
+		return "."
+	}
 	switch d {
 	case "{", "}":
 		return `\` + d

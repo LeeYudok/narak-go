@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- HWP/HWPX 수식(`internal/eqedit`)에서 `cases`·`matrix`·`pile`·`eqalign` 내부의 `over`·`atop`·`choose`·`from`·`to` 중위 연산자, `eqalign{# ...}` 정렬 문법, `pile`/`lpile`/`rpile`/`cpile`, `dmatrix`, `none` 구분자, 자주 쓰이는 집합·논리 기호의 LaTeX 변환을 보강합니다 (#105).
+
 ## [0.9.0] - 2027-01-02
 
 - 순수 Go 표준 라이브러리만으로 `.eml`(RFC 5322 / MIME) 이메일 감지(`FormatEML`), 파싱(`internal/eml`), Markdown·`docir.Document` IR 변환, `T07_eml` 분류, 인라인·첨부 이미지 추출을 지원합니다 (#99).
