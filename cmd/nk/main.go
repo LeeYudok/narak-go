@@ -25,6 +25,10 @@ func main() {
 		err = runDetect(os.Args[2:])
 	case "check", "k":
 		err = runCheck(os.Args[2:])
+	case "edit":
+		err = runEdit(os.Args[2:])
+	case "validate":
+		err = runValidate(os.Args[2:])
 	case "version", "--version":
 		fmt.Printf("nk %s\n", narak.Version())
 		return
