@@ -103,6 +103,7 @@ Rust `std`에 대응물이 없는 패키지는 쓰는 곳을 좁힌다. 패키�
 - **공개 API 경계**: 외부 모듈(로컬 `replace narak => ../narak-go`)은 루트 패키지 `narak`(`narak.go`)을 진입점으로 사용하며, 새 포맷은 `CodecFor`에 등록한다. (`narakconvert`는 하위 호환용으로 유지)
 - **CLI 바이너리 이름 엄수 (`nk` 고정)**: 이 저장소의 통합 CLI 바이너리 이름은 반드시 **`nk`** (`cmd/nk`, Windows `nk.exe`)를 사용한다. Go 모듈명이 `narak`이더라도 CLI 명령·빌드 산출물·문서·예시에서 `narak` / `narak.exe`로 임의 표기하지 않는다.
 - **한글 양식 편집·구조 검사**: `nk edit -map edits.json -o 결과.hwpx 양식.hwpx` 와 `nk validate 결과.hwpx` 를 쓴다. Go API 는 `narak.ReplaceText` 와 `narak.ValidateHWP` 다.
+- **공문·보고서 조판 생성·검증 구분**: `nk compose -spec plan.json -o 결과.hwpx` 와 `nk validate -json 결과.hwpx` 를 쓴다. Go API 는 `narak.Compose`, `narak.WriteComposed`, `narak.InspectHWP` 다.
 - **골든 템플릿 내장**: 실제 오피스(공공 한글 등) 호환에 필요한 헤더·매핑 테이블은 `//go:embed`로 바이너리에 내장한다.
 - **리소스 안전장치**: 대량 병렬 처리 CLI는 유휴 CPU 기반 동적 워커 제한(`autoWorkers`, 최소 1)과 세마포어 워커 풀을 유지한다.
 

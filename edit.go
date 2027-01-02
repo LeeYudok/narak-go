@@ -49,24 +49,72 @@ func ReplaceText(input []byte, changes []TextReplacement) ([]byte, []int, error)
 	return result, matches, err
 }
 
+// ValidationReport separates automated structure checks from page-layout and
+// Hancom Office review status.
+type ValidationReport struct {
+	Format       string
+	StructureOK  bool
+	StructureMsg string
+	Sections     int
+	Paragraphs   int
+	Tables       int
+	PageReview   string
+	HancomCompat string
+}
+
+// InspectHWP validates document structure for HWP 3.0, HWP 5.x, or HWPX input
+// and returns a report that keeps page-layout and Hancom review explicitly
+// separated from structural validity.
+func InspectHWP(input []byte) (ValidationReport, error) {
+	report := ValidationReport{
+		PageReview:   "not_verified",
+		HancomCompat: "not_verified",
+	}
+	format, err := readEditFormat(input)
+	report.Format = format.String()
+	if err != nil {
+		return report, err
+	}
+	var doc *docir.Document
+	switch format {
+	case detect.FormatHWP:
+		doc, err = (hwp.Codec{}).Decode(input)
+		report.StructureMsg = "HWP 5.x binary decoded"
+	case detect.FormatHWP3:
+		doc, err = hwp3.Decode(input)
+		report.StructureMsg = "HWP 3.0 document decoded"
+	case detect.FormatHWPX:
+		if err = hwpx.ValidateStructure(input); err == nil {
+			doc, err = (hwpx.Codec{}).Decode(input)
+		}
+		report.StructureMsg = "HWPX package references, XML envelopes, and section content decoded"
+	}
+	if err != nil {
+		report.StructureMsg = ""
+		return report, err
+	}
+	report.StructureOK = true
+	if doc != nil {
+		report.Sections = len(doc.Sections)
+		for _, sec := range doc.Sections {
+			for _, blk := range sec.Blocks {
+				if blk.Paragraph != nil {
+					report.Paragraphs++
+				}
+				if blk.Table != nil {
+					report.Tables++
+				}
+			}
+		}
+	}
+	return report, nil
+}
+
 // ValidateHWP checks whether a HWP 3.0, HWP 5.x or HWPX document can be
 // read. For HWPX it also checks package references and XML structure.
 func ValidateHWP(input []byte) (string, error) {
-	format, err := readEditFormat(input)
-	if err != nil {
-		return "", err
-	}
-	switch format {
-	case detect.FormatHWP:
-		_, err = (hwp.Codec{}).Decode(input)
-	case detect.FormatHWP3:
-		_, err = hwp3.Decode(input)
-	case detect.FormatHWPX:
-		if err = hwpx.ValidateStructure(input); err == nil {
-			_, err = (hwpx.Codec{}).Decode(input)
-		}
-	}
-	return format.String(), err
+	report, err := InspectHWP(input)
+	return report.Format, err
 }
 
 func readEditFormat(input []byte) (detect.Format, error) {
