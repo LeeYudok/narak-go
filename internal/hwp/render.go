@@ -8,18 +8,25 @@ import (
 	"narak/internal/docir"
 )
 
+// RenderOptions configures optional non-body controls included by RenderWithOptions.
+type RenderOptions struct {
+	// IncludeHeaders emits running header and footer paragraphs in reading order.
+	IncludeHeaders bool
+}
+
 // Render writes the document body in reading order as Markdown: non-empty
 // paragraphs become plain paragraphs, anchored tables (including tables nested
 // inside cells or text boxes) become Markdown tables, text boxes ("gso ")
 // render their paragraphs in reading order, and footnotes/endnotes render at
 // section/document ends. Running headers/footers and hidden comments are
-// omitted. Private-use glyphs HWP uses purely for layout (paragraph fills,
-// merged-cell or field placeholders) are dropped, and paragraphs that decode
-// to only those glyphs are skipped, so alignment-only paragraphs never leak
-// garbage into output. Numbers and bullets that Hancom draws in front of a
-// paragraph are written out, since the stored text does not contain them.
+// omitted by default; use RenderWithOptions to include headers/footers.
 func Render(w io.Writer, doc *Document) error {
-	r := &mdRenderer{w: w, marks: paragraphMarks(doc)}
+	return RenderWithOptions(w, doc, RenderOptions{})
+}
+
+// RenderWithOptions renders doc as Markdown with the specified options.
+func RenderWithOptions(w io.Writer, doc *Document, opts RenderOptions) error {
+	r := &mdRenderer{w: w, marks: paragraphMarks(doc), includeHeaders: opts.IncludeHeaders}
 	for si, section := range doc.Sections {
 		paras, err := Paragraphs(section)
 		if err != nil {
@@ -36,10 +43,11 @@ func Render(w io.Writer, doc *Document) error {
 }
 
 type mdRenderer struct {
-	w         io.Writer
-	marks     paraMarks
-	footnotes []Note
-	endnotes  []Note
+	w              io.Writer
+	marks          paraMarks
+	includeHeaders bool
+	footnotes      []Note
+	endnotes       []Note
 }
 
 func (r *mdRenderer) renderParagraph(p *Paragraph) {
@@ -96,6 +104,23 @@ func (r *mdRenderer) renderAnchoredControls(p *Paragraph) {
 					r.endnotes = append(r.endnotes, note)
 				} else {
 					r.footnotes = append(r.footnotes, note)
+				}
+			}
+		case "head", "foot":
+			if !r.includeHeaders {
+				continue
+			}
+			label := "머리말"
+			if CtrlID(c.Data) == "foot" {
+				label = "꼬리말"
+			}
+			nested, err := listParagraphs(c.Children, nil)
+			if err != nil {
+				continue
+			}
+			for _, np := range nested {
+				if txt := r.marks.text(np); txt != "" {
+					fmt.Fprintf(r.w, "> [%s] %s\n\n", label, txt)
 				}
 			}
 		}

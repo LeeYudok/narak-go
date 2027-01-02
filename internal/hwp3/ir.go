@@ -1,6 +1,7 @@
 package hwp3
 
 import (
+	"fmt"
 	"strings"
 
 	"narak/internal/docir"
@@ -23,9 +24,50 @@ func Decode(b []byte) (*docir.Document, error) {
 // Footer.
 func (f File) Document() *docir.Document {
 	sec := docir.Section{Name: "section0", PageDef: pageDef(f.Info)}
-	sec.Blocks = appendBlocks(nil, f.Paragraphs, &sec)
+	var nc noteCollector
+	sec.Blocks = appendBlocksWithNotes(nil, f.Paragraphs, &sec, &nc)
+	sec.Blocks = nc.flush(sec.Blocks)
 	doc := &docir.Document{Sections: []docir.Section{sec}}
 	return doc.Normalize()
+}
+
+type noteEntry struct {
+	isEndnote bool
+	paras     []Paragraph
+}
+
+type noteCollector struct {
+	footnotes []noteEntry
+	endnotes  []noteEntry
+}
+
+func (nc *noteCollector) add(isEndnote bool, paras []Paragraph) {
+	if isEndnote {
+		nc.endnotes = append(nc.endnotes, noteEntry{isEndnote: true, paras: paras})
+		return
+	}
+	nc.footnotes = append(nc.footnotes, noteEntry{paras: paras})
+}
+
+func (nc *noteCollector) flush(out []docir.Block) []docir.Block {
+	flushList := func(list []noteEntry, endnote bool) {
+		for i, n := range list {
+			lines := textLines(n.paras)
+			if len(lines) == 0 {
+				continue
+			}
+			label := fmt.Sprintf("[^%d]", i+1)
+			if endnote {
+				label = fmt.Sprintf("[^endnote-%d]", i+1)
+			}
+			out = append(out, docir.Block{Paragraph: &docir.Paragraph{Text: label + ": " + strings.Join(lines, " ")}})
+		}
+	}
+	flushList(nc.footnotes, false)
+	flushList(nc.endnotes, true)
+	nc.footnotes = nil
+	nc.endnotes = nil
+	return out
 }
 
 // pageDef converts the 문서 정보 page setup (1/1800 inch) to HWPUNIT
@@ -63,17 +105,25 @@ func defaultPageDef() docir.PageDef {
 // appendBlocks appends the blocks of paras to out. Header, footer and page
 // number controls update sec instead.
 func appendBlocks(out []docir.Block, paras []Paragraph, sec *docir.Section) []docir.Block {
+	var nc noteCollector
+	out = appendBlocksWithNotes(out, paras, sec, &nc)
+	return nc.flush(out)
+}
+
+func appendBlocksWithNotes(out []docir.Block, paras []Paragraph, sec *docir.Section, nc *noteCollector) []docir.Block {
 	for _, p := range paras {
 		out = appendParagraph(out, p.Text)
 		for _, c := range p.Controls {
 			if c.CaptionTop {
-				out = appendBlocks(out, c.Caption, sec)
+				out = appendBlocksWithNotes(out, c.Caption, sec, nc)
 			}
 			switch c.Kind {
 			case CtrlTable:
 				out = append(out, docir.Block{Table: tableToIR(c.Table)})
-			case CtrlTextBox, CtrlNote, CtrlPicture:
-				out = appendBlocks(out, c.Paragraphs, sec)
+			case CtrlTextBox, CtrlPicture:
+				out = appendBlocksWithNotes(out, c.Paragraphs, sec, nc)
+			case CtrlNote:
+				nc.add(c.IsEndnote, c.Paragraphs)
 			case CtrlHeader:
 				if sec.Header == "" {
 					sec.Header = strings.Join(textLines(c.Paragraphs), " ")
@@ -86,7 +136,7 @@ func appendBlocks(out []docir.Block, paras []Paragraph, sec *docir.Section) []do
 				sec.PageNum = true
 			}
 			if !c.CaptionTop {
-				out = appendBlocks(out, c.Caption, sec)
+				out = appendBlocksWithNotes(out, c.Caption, sec, nc)
 			}
 		}
 	}

@@ -69,3 +69,58 @@ func TestPAE_HWP_ViewTextCorpus_Spec(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPAE_HWP_ViewText_MultiSectionTable_Spec(t *testing.T) {
+	mkParaRec := func(body string, level uint16) []byte {
+		units := utf16.Encode([]rune(body))
+		text := make([]byte, len(units)*2)
+		for i, unit := range units {
+			binary.LittleEndian.PutUint16(text[i*2:], unit)
+		}
+		para := make([]byte, 22)
+		binary.LittleEndian.PutUint32(para, uint32(len(units)))
+		return append(testRecordBytes(TagParaHeader, level, para), testRecordBytes(TagParaText, level+1, text)...)
+	}
+
+	sec0, err := compressRawDeflate(append(mkParaRec("배포용 1구역 본문", 0), mkParaRec("배포용 세부 내용", 0)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec1, err := compressRawDeflate(mkParaRec("배포용 2구역 본문", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	header := make([]byte, 256)
+	copy(header, signature)
+	binary.LittleEndian.PutUint32(header[32:], 0x05000500)
+	binary.LittleEndian.PutUint32(header[36:], 0x5) // compressed + distribution
+	w := cfb.NewWriter()
+	if err := w.AddStream("FileHeader", header); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddStream("ViewText/Section0", viewTextForTest(sec0, [16]byte{4, 5, 6})); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddStream("ViewText/Section1", viewTextForTest(sec1, [16]byte{7, 8, 9})); err != nil {
+		t.Fatal(err)
+	}
+	data, err := w.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := Parse(data)
+	if err != nil || !doc.Header.Distribution() || len(doc.Sections) != 2 {
+		t.Fatalf("unexpected multi-section ViewText parse: err=%v sections=%d", err, len(doc.Sections))
+	}
+	var md bytes.Buffer
+	if err := Render(&md, doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"배포용 1구역 본문", "배포용 세부 내용", "배포용 2구역 본문"} {
+		if !strings.Contains(md.String(), want) {
+			t.Errorf("multi-section ViewText missing %q:\n%s", want, md.String())
+		}
+	}
+}

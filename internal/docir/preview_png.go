@@ -134,7 +134,7 @@ func renderParagraphPNG(img *image.RGBA, p *Paragraph, x, y, maxW float64) {
 		lx := int(math.Round((x + indentX) * pngPreviewScale))
 		switch align {
 		case "center":
-			lx = int(math.Round((x + maxW/2) * pngPreviewScale)) - lw/2
+			lx = int(math.Round((x+maxW/2)*pngPreviewScale)) - lw/2
 		case "right":
 			lx = int(math.Round((x+maxW)*pngPreviewScale)) - lw
 		}
