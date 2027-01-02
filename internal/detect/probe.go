@@ -47,6 +47,7 @@ const (
 	FormatDRM                   // DRM-wrapped document (Fasoo, DRMONE)
 	FormatImage                 // raster image
 	FormatGzip                  // gzip stream
+	FormatEML                   // RFC 5322 / MIME email message
 )
 
 // formatInfo is the static description of one Format: its display name and
@@ -84,6 +85,7 @@ var formatTable = [...]formatInfo{
 	FormatDRM:            {"drm", nil},
 	FormatImage:          {"image", []string{".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}},
 	FormatGzip:           {"gzip", []string{".gz", ".tgz"}},
+	FormatEML:            {"eml", []string{".eml"}},
 }
 
 func (f Format) info() formatInfo {
@@ -275,7 +277,9 @@ func Probe(ra io.ReaderAt, size int64) Result {
 	case Gzip:
 		r.Format, r.Reason = FormatGzip, "gzip signature"
 	default:
-		if looksLikeText(head) {
+		if looksLikeEML(head) {
+			r.Format, r.Reason = FormatEML, "RFC 5322 email headers"
+		} else if looksLikeText(head) {
 			r.Format, r.Reason = FormatText, "text bytes"
 		} else {
 			r.Reason = "no known signature"
@@ -303,6 +307,9 @@ func (r Result) WithExt(ext string) Result {
 	switch {
 	case r.Format == FormatUnknown && ok && (r.Container == Unknown || extFormat.container() == r.Container):
 		r.Format, r.ByExtension = extFormat, true
+		r.Reason = strings.TrimPrefix(r.Reason+"; extension "+ext, "; ")
+	case r.Format == FormatText && ok && extFormat == FormatEML:
+		r.Format, r.ByExtension = FormatEML, true
 		r.Reason = strings.TrimPrefix(r.Reason+"; extension "+ext, "; ")
 	case r.Format == FormatUnknown, r.Format == FormatDRM:
 		// Nothing to compare against.
@@ -592,4 +599,110 @@ func looksLikeText(head []byte) bool {
 		}
 	}
 	return ctrl*20 <= len(head)
+}
+
+// emlStrongHeaders are RFC 5322 / MIME transport and message headers that
+// rarely appear in ordinary plain-text documents.
+var emlStrongHeaders = map[string]bool{
+	"return-path":                true,
+	"delivered-to":               true,
+	"received":                   true,
+	"x-received":                 true,
+	"dkim-signature":             true,
+	"arc-seal":                   true,
+	"arc-message-signature":      true,
+	"arc-authentication-results": true,
+	"authentication-results":     true,
+	"received-spf":               true,
+	"message-id":                 true,
+	"mime-version":               true,
+	"in-reply-to":                true,
+	"references":                 true,
+	"x-mailer":                   true,
+	"thread-topic":               true,
+	"thread-index":               true,
+	"x-ms-has-attach":            true,
+	"content-transfer-encoding":  true,
+}
+
+// emlCoreHeaders are common email headers that identify a message when two or
+// more recognized mail headers open the file.
+var emlCoreHeaders = map[string]bool{
+	"from":         true,
+	"to":           true,
+	"cc":           true,
+	"bcc":          true,
+	"reply-to":     true,
+	"sender":       true,
+	"date":         true,
+	"subject":      true,
+	"content-type": true,
+}
+
+// looksLikeEML reports whether head begins with an RFC 5322 header block
+// carrying enough recognized email headers to distinguish it from ordinary
+// plain text, Markdown, or YAML frontmatter.
+func looksLikeEML(head []byte) bool {
+	body, _ := stripBOM(head)
+	if !looksLikeText(body) {
+		return false
+	}
+	truncated := len(head) >= headerBufferSize
+	seen := make(map[string]bool)
+	strong := 0
+	core := 0
+	headers := 0
+
+	for off := 0; off < len(body); {
+		end := bytes.IndexByte(body[off:], '\n')
+		hasNL := end >= 0
+		var line []byte
+		if hasNL {
+			line = body[off : off+end]
+			off += end + 1
+		} else {
+			line = body[off:]
+			off = len(body)
+		}
+		line = bytes.TrimSuffix(line, []byte{'\r'})
+		if len(line) == 0 {
+			break
+		}
+		if line[0] == ' ' || line[0] == '\t' {
+			if headers == 0 {
+				return false
+			}
+			continue
+		}
+		colon := bytes.IndexByte(line, ':')
+		if colon < 1 || colon > 64 {
+			if !hasNL && truncated && headers > 0 {
+				break
+			}
+			return false
+		}
+		nameBytes := line[:colon]
+		for _, c := range nameBytes {
+			if c < 0x21 || c > 0x7E || c == ':' {
+				return false
+			}
+		}
+		if colon+1 < len(line) {
+			next := line[colon+1]
+			if next != ' ' && next != '\t' {
+				return false
+			}
+		}
+		headers++
+		name := strings.ToLower(string(nameBytes))
+		if !seen[name] {
+			seen[name] = true
+			if emlStrongHeaders[name] {
+				strong++
+			} else if emlCoreHeaders[name] {
+				core++
+			}
+		}
+	}
+	return strong+core >= 2 || (strong >= 1 && truncated)
 }

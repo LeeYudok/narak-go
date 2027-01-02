@@ -24,6 +24,7 @@
 | 프레젠테이션 | `.pptx`, `.pptm`, `.ppt`, `.odp` | `internal/pptx`, `internal/ppt`, `internal/odp` |
 | PDF | 읽기: `.pdf` (1.5+ `/ObjStm`, Predictor 12, CMap 캐시). 쓰기: 쪽 배치(한글 CID 글꼴 HYGoThic-Medium·Helvetica·Courier, 제목·목록·표·PNG/JPEG, `PageDef` 쪽 크기), 원본 IR 을 `/NarakIR` 에 함께 담아 왕복 보존 | `internal/pdf` |
 | 웹 문서 | `.html`/`.htm` 읽기 전용. 제목·문단·목록·인용·코드·표(병합)·data: 그림. `class="slide"`/`deck-slide` 덱은 장마다 구역 하나 | `internal/html` |
+| 이메일 | `.eml` 읽기 전용(RFC 5322 / MIME). 헤더·RFC 2047/2231·Base64/QP·multipart·HTML 본문·첨부/인라인 이미지·중첩 `message/rfc822` | `internal/eml` |
 | 압축 / 이미지 | `.zip` (CP949 포함), `.tar`, `.tar.gz`, `.gz`, `.7z`, BMP→PNG | `cmd/internal/archive`, `internal/imgconv` |
 | 인코딩 / 감지 | 텍스트 인코딩 변환, 내용 우선 포맷·DRM 감지 | `internal/textenc`, `internal/detect` |
 

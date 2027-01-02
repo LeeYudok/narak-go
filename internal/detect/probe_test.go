@@ -118,6 +118,11 @@ func TestProbe(t *testing.T) {
 		{"hwp3 password", hwp3WithPassword(), FormatHWP3, true},
 		{"utf-8 text", []byte("이름,금액\n홍길동,100\n"), FormatText, false},
 		{"euc-kr text", []byte{0xc7, 0xd1, 0xb1, 0xdb, '\n'}, FormatText, false},
+		{"eml standard", []byte("From: sender@example.com\r\nTo: reader@example.org\r\nSubject: Hello\r\n\r\nBody"), FormatEML, false},
+		{"eml transport truncated", append([]byte("Delivered-To: reader@example.org\r\nReceived: from mail.example.com\r\n\tby mx.example.org "), bytes.Repeat([]byte("a"), headerBufferSize)...), FormatEML, false},
+		{"eml with bom", []byte("\xEF\xBB\xBFFrom: a@example.com\nSubject: Hi\n\nText"), FormatEML, false},
+		{"yaml frontmatter stays text", []byte("---\ntitle: Doc\nfrom: a\n---\nBody\n"), FormatText, false},
+		{"url line stays text", []byte("http://example.com\nFrom: someone\n"), FormatText, false},
 		{"binary", []byte{0, 1, 2, 3, 4, 5}, FormatUnknown, false},
 		{"empty", nil, FormatUnknown, false},
 		{"fasoo drm", []byte("<!-- FasooSecureContainer --> body"), FormatDRM, false},
@@ -143,6 +148,7 @@ func TestWithExt(t *testing.T) {
 	cfbOther := ProbeBytes(buildCFB(t, map[string][]byte{"Something": {0}}))
 	noSig := ProbeBytes([]byte{0, 1, 2})
 	text := ProbeBytes([]byte("a,b\n1,2\n"))
+	emlData := ProbeBytes([]byte("From: sender@example.com\r\nSubject: Hello\r\n\r\nBody"))
 	cases := []struct {
 		name        string
 		in          Result
@@ -160,6 +166,9 @@ func TestWithExt(t *testing.T) {
 		{"no signature unknown ext", noSig, ".xyz", FormatUnknown, false, false},
 		{"text keeps csv", text, ".csv", FormatText, false, false},
 		{"text in xls", text, ".xls", FormatText, false, true},
+		{"minimal text eml takes eml ext", text, ".eml", FormatEML, true, false},
+		{"eml saved as txt", emlData, ".txt", FormatEML, false, true},
+		{"eml matching ext", emlData, ".eml", FormatEML, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -186,6 +195,7 @@ func TestConvertible(t *testing.T) {
 		{"hwp3", Result{Format: FormatHWP3}, 0},
 		{"hwp3 password", Result{Format: FormatHWP3, Encrypted: true}, KindProtected},
 		{"msg", Result{Format: FormatMSG}, KindUnsupported},
+		{"eml", Result{Format: FormatEML}, 0},
 		{"unknown", Result{}, KindUnsupported},
 	}
 	for _, c := range cases {

@@ -12,6 +12,7 @@ import (
 	"narak/internal/detect"
 	"narak/internal/docir"
 	"narak/internal/docx"
+	"narak/internal/eml"
 	"narak/internal/html"
 	"narak/internal/hwp"
 	"narak/internal/hwp3"
@@ -108,6 +109,10 @@ func Read(path string) (*Document, error) {
 	// HTML 도 읽기 전용이다(슬라이드 덱·보고서 페이지). class="slide" 마다 구역 하나.
 	if r.Format == detect.FormatHTML || ((ext == ".html" || ext == ".htm") && (r.Format == detect.FormatUnknown || r.Format == detect.FormatText)) {
 		return html.Decode(b)
+	}
+	// EML 도 읽기 전용이다(RFC 5322 / MIME 이메일).
+	if r.Format == detect.FormatEML || (ext == ".eml" && (r.Format == detect.FormatUnknown || r.Format == detect.FormatText)) {
+		return eml.Decode(b)
 	}
 	// 내용이 형식을 정하면 그 형식의 코덱을 쓴다. 이름만 바뀐 파일(.xls 로 저장한
 	// HWP 등)도 맞는 코덱으로 읽는다. 내용으로 못 가르면 확장자를 쓴다.

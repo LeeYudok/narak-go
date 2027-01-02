@@ -63,7 +63,7 @@ func DefaultRules() *Rules {
 			".pdf": "F01_pdf",
 			// T = 텍스트·웹 (xml/hml 은 XML 계열)
 			".txt": "T01_txt", ".md": "T02_md", ".mht": "T03_mht",
-			".html": "T04_html", ".sh": "T05_sh", ".xml": "T06_xml",
+			".html": "T04_html", ".sh": "T05_sh", ".xml": "T06_xml", ".eml": "T07_eml",
 			// I = 이미지
 			".png": "I01_png", ".jpg": "I02_jpg", ".jpeg": "I02_jpg",
 			".gif": "I03_gif", ".webp": "I04_webp", ".bmp": "I05_bmp",

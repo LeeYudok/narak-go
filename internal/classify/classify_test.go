@@ -43,6 +43,7 @@ func TestFolder(t *testing.T) {
 		{"unknown_csv", detect.Unknown, ".csv", "S04_csv"},
 		{"unknown_md", detect.Unknown, ".md", "T02_md"},
 		{"unknown_mht", detect.Unknown, ".mht", "T03_mht"},
+		{"unknown_eml", detect.Unknown, ".eml", "T07_eml"},
 		{"unknown_other", detect.Unknown, ".zmal", "90_other"},
 	}
 	for _, c := range cases {
