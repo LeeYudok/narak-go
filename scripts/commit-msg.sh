@@ -1,8 +1,10 @@
 #!/bin/sh
 # commit-msg hook: enforce the agent commit rules from ~/.claude/ref-git-agents.md.
 #
-# - AI author (<agent>-ai@<domain>): subject must be "[<model>] <type>: <desc> (#N)".
+# - AI author (<agent>-ai@<domain>, the Claude/Codex vendor address,
+#   or author name agy|opencode|pi|omp): subject must be "[<model>] <type>: <desc> (#N)".
 # - Model tag present but author is not an AI account: rejected (forgot -c user.*).
+# - <agent>-ai@users.noreply.github.com is rejected: GitHub links it to an unrelated user.
 # - Any author: no "Co-Authored-By: Claude" / "Generated with Claude Code" lines.
 # Human commits without a tag are not checked.
 #
@@ -12,6 +14,7 @@
 msg_file="$1"
 subject=$(grep -v '^#' "$msg_file" | sed -n '/[^[:space:]]/{p;q;}')
 author=$(git var GIT_AUTHOR_IDENT | sed -n 's/.*<\([^>]*\)>.*/\1/p')
+author_name=$(git var GIT_AUTHOR_IDENT | sed 's/ <.*//')
 
 fail() {
   echo "commit-msg: $1" >&2
@@ -33,12 +36,19 @@ tagged=0
 echo "$subject" | grep -qE '^\[[^]]+\] ' && tagged=1
 
 case "$author" in
+  *-ai@users.noreply.github.com)
+    fail "$author may belong to an unrelated GitHub user; use the address in dok3-git-ship SKILL.md section 0" ;;
   *-ai@*) ai=1 ;;
+  noreply@anthropic.com|noreply@openai.com) ai=1 ;;
   *) ai=0 ;;
+esac
+# These agents commit to GitHub with the repo owner's email, so only the name identifies them.
+case "$author_name" in
+  agy|opencode|pi|omp) ai=1 ;;
 esac
 
 if [ "$tagged" -eq 1 ] && [ "$ai" -eq 0 ]; then
-  fail "model tag present but author is $author; commit with -c user.name=<agent>-ai -c user.email=<agent>-ai@<domain>"
+  fail "model tag present but author is $author; commit with the agent's -c user.name / user.email (GitLab: <agent>-ai@<domain>, GitHub: dok3-git-ship SKILL.md section 0)"
 fi
 [ "$ai" -eq 1 ] || exit 0
 
