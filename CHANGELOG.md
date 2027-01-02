@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
 - 순수 Go 표준 라이브러리만으로 `.eml`(RFC 5322 / MIME) 이메일 감지(`FormatEML`), 파싱(`internal/eml`), Markdown·`docir.Document` IR 변환, `T07_eml` 분류, 인라인·첨부 이미지 추출을 지원합니다 (#99).
 
 ## [0.8.0] - 2027-01-02
