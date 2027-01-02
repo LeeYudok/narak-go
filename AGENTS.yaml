@@ -8,7 +8,7 @@ meta:
   name: narak-go
   description: 'Pure-Go, zero-dependency office document converter (hwp/hwpx/docx/xlsx/pptx/pdf ...) and the nk CLI; to be ported to Rust'
   owner: dok123
-  updated: '2026-12-26'
+  updated: '2027-01-02'
   repo_url: 'https://github.com/LeeYudok/narak-go'
   tracker: github
   issue_tracker_url: 'https://github.com/LeeYudok/narak-go/issues'
@@ -46,6 +46,7 @@ nodes:
 - {id: office-formats, type: go-package-group, label: 'docx, doc, xlsx, xls, pptx, ppt, odf, odp, rtf', path: internal, area: core}
 - {id: pdf, type: go-package, label: 'PDF text and image extraction; page-layout writer (Korean CID font, tables, images) with /NarakIR round-trip', path: internal/pdf, area: core}
 - {id: html, type: go-package, label: 'HTML reader (read only): headings, lists, tables, data: images; one Section per slide in decks', path: internal/html, area: core}
+- {id: eml, type: go-package, label: 'EML reader (read only): RFC 5322 headers, RFC 2047/2231, Base64/QP, MIME multipart, HTML body, attachments', path: internal/eml, area: core}
 - {id: classify, type: go-package, label: 'Folder classification by detected format', path: internal/classify, area: core}
 # Adapters (encoding/json, net/http, net/url, os/exec allowed)
 - {id: convertmcp, type: go-package, label: 'MCP convert server (convert_pdf, convert_office)', path: internal/convertmcp, area: adapter}
@@ -84,6 +85,7 @@ edges:
 - {from: narak, to: hwpml, rel: imports}
 - {from: narak, to: pdf, rel: imports}
 - {from: narak, to: html, rel: imports}
+- {from: narak, to: eml, rel: imports}
 - {from: narak, to: office-formats, rel: imports}
 - {from: narak, to: narakconvert, rel: imports}
 - {from: narakconvert, to: router, rel: imports}
@@ -95,6 +97,7 @@ edges:
 - {from: router, to: hwpx, rel: imports}
 - {from: router, to: hwpml, rel: imports}
 - {from: router, to: pdf, rel: imports}
+- {from: router, to: eml, rel: imports}
 - {from: router, to: office-formats, rel: imports}
 - {from: nk, to: narak, rel: imports}
 - {from: nk, to: router, rel: imports}

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 순수 Go 표준 라이브러리만으로 `.eml`(RFC 5322 / MIME) 이메일 감지(`FormatEML`), 파싱(`internal/eml`), Markdown·`docir.Document` IR 변환, `T07_eml` 분류, 인라인·첨부 이미지 추출을 지원합니다 (#99).
+
 ## [0.8.0] - 2027-01-02
 
 - `nk edit` 및 `narak.ApplyFormEdits`로 HWP·HWPX 문구·자리표시자, 라벨 옆/아래 셀(중첩 표 포함), 체크박스(분리 run 포함), 표 행 추가·안전 삭제, 직인·이미지 삽입(분리 run 포함), 머리말·꼬리말·쪽번호를 편집합니다. HWPX는 미변경 ZIP 엔트리의 압축 데이터를 보존합니다 (#84, #91).

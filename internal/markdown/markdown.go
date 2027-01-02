@@ -15,6 +15,7 @@ import (
 	"narak/internal/detect"
 	"narak/internal/doc"
 	"narak/internal/docx"
+	"narak/internal/eml"
 	"narak/internal/hwp"
 	"narak/internal/hwp3"
 	"narak/internal/hwpml"
@@ -111,6 +112,8 @@ func convertAs(path, outDir string, f detect.Format, pdfImages bool, rep *Report
 		return err
 	case detect.FormatRTF:
 		return rtf.ConvertFile(path, outDir)
+	case detect.FormatEML:
+		return convertEML(path, outDir, rep)
 	case detect.FormatText, detect.FormatHTML, detect.FormatXML:
 		return convertPlain(path, outDir, f)
 	default:
@@ -168,11 +171,20 @@ func blankFile(path string) (bool, error) {
 func Supported(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case `.xlsx`, `.xlsm`, `.xls`, `.hwpx`, `.hwp`, `.hml`, `.docx`, `.docm`,
-		`.pptx`, `.pptm`, `.ppt`, `.odp`, `.odt`, `.ods`, `.pdf`, `.txt`, `.html`, `.htm`, `.sh`, `.csv`, `.rtf`, `.doc`:
+		`.pptx`, `.pptm`, `.ppt`, `.odp`, `.odt`, `.ods`, `.pdf`, `.txt`, `.html`, `.htm`, `.eml`, `.sh`, `.csv`, `.rtf`, `.doc`:
 		return true
 	default:
 		return false
 	}
+}
+
+func convertEML(path, outDir string, rep *Report) error {
+	warnings, err := eml.ConvertFile(path, outDir)
+	rep.Warnings = append(rep.Warnings, warnings...)
+	if err != nil {
+		return fmt.Errorf("parse eml %s: %w", path, err)
+	}
+	return nil
 }
 
 // convertHWPX renders an .hwpx document (paragraphs and tables) into Markdown,

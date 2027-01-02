@@ -16,6 +16,7 @@ import (
 	"narak/internal/detect"
 	"narak/internal/doc"
 	"narak/internal/docx"
+	"narak/internal/eml"
 	"narak/internal/markdown"
 	"narak/internal/odf"
 	"narak/internal/odp"
@@ -114,6 +115,16 @@ func renderAs(abs string, r detect.Result) (string, error) {
 		return renderToFile(abs, odp.ConvertFile)
 	case detect.FormatRTF:
 		return renderToFile(abs, rtf.ConvertFile)
+	case detect.FormatEML:
+		b, err := os.ReadFile(abs)
+		if err != nil {
+			return "", fmt.Errorf("EML 읽기 실패 %s: %w", abs, err)
+		}
+		s, _, err := eml.ToMarkdown(b)
+		if err != nil {
+			return "", fmt.Errorf("EML 변환 실패 %s: %w", abs, err)
+		}
+		return strings.TrimRight(s, "\n"), nil
 	case detect.FormatText, detect.FormatHTML, detect.FormatXML:
 		s, err := markdown.ConvertPlainToMarkdown(abs)
 		if err != nil {

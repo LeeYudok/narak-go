@@ -313,7 +313,7 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 
 ### 6.2 읽기 전용 포맷 (8종)
 
-마크다운 변환(`nk convert`, `narak.ToMarkdown`)과 일부 IR 읽기(`narak.Read`: HWP 3.0, HTML)를 지원한다.
+마크다운 변환(`nk convert`, `narak.ToMarkdown`)과 일부 IR 읽기(`narak.Read`: HWP 3.0, HTML, EML)를 지원한다.
 
 | 포맷 | 확장자 | 구현 패키지 | 주요 추출 기능 |
 | :--- | :--- | :--- | :--- |
@@ -324,6 +324,7 @@ Claude Desktop이나 MCP 지원 클라이언트 설정 파일에 아래처럼 �
 | ODS | `.ods` | `internal/odf` | 시트, 반복 행·열과 병합 셀 표, 주석 추출 |
 | ODP | `.odp` | `internal/odp` | 슬라이드 제목·목록·표, 발표자 노트, 첨부 이미지 추출 |
 | HTML | `.html`, `.htm` | `internal/html` | 구조화 제목, 문단, 목록, 인용, 코드, 병합 표, `data:` 이미지. `class="slide"`/`deck-slide` 덱은 장마다 구역 분리 (`narak.Read` 지원) |
+| 이메일 | `.eml` | `internal/eml` | 순수 Go RFC 5322/MIME 파서. 헤더(RFC 2047/2231), Base64/QP, multipart, HTML 본문, 첨부/인라인 이미지, 중첩 `message/rfc822` (`narak.Read` 지원) |
 | 평문·CSV | `.txt`, `.csv`, `.sh`, `.xml` | `internal/markdown` | 인코딩 감지(`internal/textenc`) 기반 텍스트·CSV 렌더링 |
 
 ### 6.3 압축 포맷 (5종) 및 DRM·암호화 정책
