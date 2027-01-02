@@ -39,7 +39,7 @@ narak-go/
 ├── narak.go               # 외부 공개 진입점 API
 ├── narakconvert/          # 하위 호환 변환 래퍼
 ├── cmd/
-│   ├── nk/                # 통합 CLI (`nk convert|classify|detect|check|report|template|version`)
+│   ├── nk/                # 통합 CLI (`nk convert|classify|detect|check|edit|validate|version`)
 │   ├── internal/          # CLI 전용 공통 패키지 (archive, frontmatter, imgocr, ole, rewrite)
 │   ├── convert-all/       # 일괄 변환 리포트 CLI
 │   ├── rewritebench/      # `-rewrite` 프롬프트·모델 비교/채점 CLI
@@ -183,6 +183,23 @@ nk: 2 of 3 files failed:
   - convert in/broken.hwp: parse hwp3 in/broken.hwp: hwp3: corrupt: ...
   - convert in/cut.hwp: parse hwp3 in/cut.hwp: hwp3: corrupt: ...
 ```
+
+### HWP·HWPX 문구와 자리표시자 바꾸기
+
+```bash
+nk edit -map edits.json -o 결과.hwpx 양식.hwpx
+nk validate 결과.hwpx
+```
+
+```json
+{"replace":{"기존 문구":"새 문구"},"fields":{"부서":"연구팀"}}
+```
+
+`replace`는 문단 안의 글을 찾아 바꾼다. `fields`는 문서에 미리 넣은 `{{부서}}` 같은 자리표시자를 채운다. 찾을 문구나 자리표시자가 하나라도 없으면 결과를 저장하지 않는다. 다른 글자 서식으로 나뉜 문구도 찾으며, 바꾼 글에 첫 글자의 서식을 적용한다.
+
+- 출력은 입력과 다른 파일로 지정한다. HWPX는 바뀐 구역의 XML만 고치고 다른 본문·글꼴·이미지 엔트리의 압축 데이터를 보존한다. 바뀐 문단의 줄 배치 캐시와 이전 미리보기는 제거한다.
+- HWP 5.x는 문단·표에서 지원하는 텍스트를 바꾼 뒤 새 HWP 바이너리를 쓴다. 복잡한 개체와 쪽 배치의 보존 범위는 입력에 따라 달라진다.
+- `nk validate`는 HWP 읽기, HWPX 필수 엔트리·매니페스트 참조·XML 구조를 검사한다. 실제 쪽 배치는 한글에서 확인한다.
 
 ### 마크다운으로 문서 만들기 (`-t`)
 

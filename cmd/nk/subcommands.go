@@ -39,6 +39,8 @@ Commands:
   classify, f  Sort files into format folders by content
   detect, d    Probe file format by content (tab-separated output)
   check, k     Check conversion quality (chars, tables, scanned detection)
+  edit         Replace text and placeholders in HWP or HWPX
+  validate     Check HWP or HWPX document structure
   version      Show version (also --version)
   help         Show this help
 

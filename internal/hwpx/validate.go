@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -56,6 +57,71 @@ func ValidatePackageRefs(hwpxBytes []byte) error {
 		if !entries[href] && !entries["Contents/"+href] {
 			return fmt.Errorf("hwpx: manifest href %q missing from package", item.Href)
 		}
+	}
+	return nil
+}
+
+// ValidateStructure checks package references and the XML document envelopes.
+func ValidateStructure(data []byte) error {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	if err := checkZipEntryCount(zr, MaxZipEntries); err != nil {
+		return err
+	}
+	if err := ValidatePackageRefs(data); err != nil {
+		return err
+	}
+	names := make(map[string]bool, len(zr.File))
+	remaining := MaxDocDecompressedBytes
+	for _, file := range zr.File {
+		if names[file.Name] {
+			return fmt.Errorf("hwpx: duplicate package entry %q", file.Name)
+		}
+		names[file.Name] = true
+		if !strings.HasSuffix(file.Name, ".xml") && !strings.HasSuffix(file.Name, ".hpf") {
+			continue
+		}
+		xmlData, err := readZipEntryLimited(file, min(MaxEntryDecompressedBytes, remaining))
+		if err != nil {
+			return fmt.Errorf("hwpx: %s: %w", file.Name, err)
+		}
+		remaining -= int64(len(xmlData))
+		if err := validateXMLDocument(xmlData); err != nil {
+			return fmt.Errorf("hwpx: %s: %w", file.Name, err)
+		}
+	}
+	return nil
+}
+
+func validateXMLDocument(data []byte) error {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	depth, roots := 0, 0
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if depth == 0 {
+				roots++
+			}
+			depth++
+		case xml.EndElement:
+			depth--
+		case xml.CharData:
+			if depth == 0 && strings.TrimSpace(string(t)) != "" {
+				return fmt.Errorf("text outside XML root element")
+			}
+		}
+	}
+	if roots != 1 {
+		return fmt.Errorf("expected exactly one XML root element")
 	}
 	return nil
 }

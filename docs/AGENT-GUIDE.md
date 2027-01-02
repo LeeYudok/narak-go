@@ -63,13 +63,15 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 
 ### 3.1 하위 명령 목록
 
-하위 명령을 생략하면 기본으로 `convert`를 실행한다. 모든 명령은 한 글자 단축 별칭을 지원한다.
+하위 명령을 생략하면 기본으로 `convert`를 실행한다. 표에 적힌 별칭도 사용할 수 있다.
 
 | 하위 명령 | 별칭 | 역할 |
 | :--- | :--- | :--- |
 | `convert` | `c` | 문서나 폴더를 마크다운, HTML, 텍스트, 청크 JSON 또는 대상 포맷(`-t`)으로 변환한다. |
 | `detect` | `d` | 내용 우선 방식으로 실제 포맷, 컨테이너 종류, 확장자 불일치 여부를 탭 구분으로 출력한다. |
 | `check` | `k` | 임시 변환 후 글자 수와 표 개수를 세어 품질(`OK`, `SCANNED_OR_EMPTY`, `FAIL`)을 진단한다. |
+| `edit` | | `-map`의 문구와 자리표시자를 바꿔 `-o`로 지정한 HWP·HWPX에 저장한다. |
+| `validate` | | HWP를 읽고 HWPX의 패키지 참조와 XML 구조를 검사한다. |
 | `classify` | `f` | 감지된 포맷과 규칙(`-rules`)에 따라 파일을 하위 폴더로 분류한다. |
 | `version` | `--version` | `CHANGELOG.md`에 내장된 현재 버전(`nk 0.7.1` 형식)을 출력한다. |
 
@@ -101,7 +103,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `-llm-md FILE` | 없음 | `-rewrite` 실행 시 LLM이 반환한 마크다운 원문을 검토용으로 별도 저장한다. |
 | `-template FILE` | 없음 | `-t`에서 HWPX 표지·머리말 양식을 지정한다. `-template-fill`을 더하면 `{{slot}}`을 LLM JSON으로 채운다. |
 
-### 3.3 종료 코드
+### 3.3 양식 편집과 구조 검사
+
+`nk edit -map edits.json -o filled.hwpx source.hwpx`를 실행한다. JSON의 `replace`는 문구를, `fields`는 `{{이름}}` 꼴 자리표시자를 키로 받는다. 예제는 [README](../README.md#hwp·hwpx-문구와-자리표시자-바꾸기)를 참고한다. 출력 파일을 입력과 다르게 지정한다. 요청한 항목을 모두 찾았을 때 저장한다.
+
+Go에서는 `narak.ReplaceText`에 문서 바이트와 `[]narak.TextReplacement`를 전달한다. 반환값은 결과 바이트와 입력 순서의 치환 건수다. `narak.ValidateHWP` 또는 `nk validate`로 구조를 검사한다. `nk check`는 추출 글자 수와 표 수를 확인할 때 쓴다.
+
+### 3.4 종료 코드
 
 | 종료 코드 | 의미 |
 | :--- | :--- |
@@ -109,7 +117,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 | `1` | 단일 파일 변환 실패, 다중 파일 중 1건 이상 실패, `-strict` 검증 오류, 잘못된 플래그 값 등 실행 오류가 발생했다. |
 | `2` | 인자 없이 `nk`를 실행해 사용법을 출력하고 종료했다. |
 
-### 3.4 JSONL 로그 스키마 (`-log`) 및 `warn` 해석법
+### 3.5 JSONL 로그 스키마 (`-log`) 및 `warn` 해석법
 
 `-log <path>`는 변환한 파일마다 `kind: "file"` 레코드 한 줄을 쓰고, 실행 끝에 `kind: "summary"` 레코드 한 줄을 쓴다. `-v`는 같은 내용을 stderr에 한 줄씩 출력한다.
 
