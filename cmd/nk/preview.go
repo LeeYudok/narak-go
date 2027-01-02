@@ -15,6 +15,7 @@ type previewJSONOutput struct {
 	Structure    validateJSONStruct   `json:"structure"`
 	Layout       previewJSONLayout    `json:"layout"`
 	PreviewFiles []string             `json:"preview_files"`
+	PNGFiles     []string             `json:"png_files,omitempty"`
 	PDF          string               `json:"pdf,omitempty"`
 	PageReview   validateJSONPageView `json:"page_review"`
 }
@@ -29,6 +30,7 @@ type previewJSONLayout struct {
 func runPreview(args []string) error {
 	flags := flag.NewFlagSet("preview", flag.ContinueOnError)
 	outDir := flags.String("o", "", "output directory for SVG page previews and index.html")
+	asPNG := flags.Bool("png", false, "also render pure-Go PNG page previews into -o directory")
 	pdfPath := flags.String("pdf", "", "optional pure-Go PDF preview output path")
 	asJSON := flags.Bool("json", false, "print preview and layout report as JSON")
 	if err := flags.Parse(args); err != nil {
@@ -38,7 +40,7 @@ func runPreview(args []string) error {
 		return err
 	}
 	if flags.NArg() != 1 || *outDir == "" {
-		return fmt.Errorf("usage: nk preview -o <dir> [-pdf <out.pdf>] [-json] <file.hwp|file.hwpx>")
+		return fmt.Errorf("usage: nk preview -o <dir> [-png] [-pdf <out.pdf>] [-json] <file.hwp|file.hwpx>")
 	}
 	input := flags.Arg(0)
 	data, err := os.ReadFile(input)
@@ -52,6 +54,13 @@ func runPreview(args []string) error {
 	files, layout, err := narak.WritePreview(*outDir, input)
 	if err != nil {
 		return err
+	}
+	var pngFiles []string
+	if *asPNG {
+		pngFiles, _, err = narak.WritePreviewPNGs(*outDir, input)
+		if err != nil {
+			return fmt.Errorf("preview png %s: %w", input, err)
+		}
 	}
 	if *pdfPath != "" {
 		doc, err := narak.Read(input)
@@ -80,6 +89,7 @@ func runPreview(args []string) error {
 				Issues:            layout.Issues,
 			},
 			PreviewFiles: files,
+			PNGFiles:     pngFiles,
 			PDF:          *pdfPath,
 			PageReview: validateJSONPageView{
 				Status:       rep.PageReview,

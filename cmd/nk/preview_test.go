@@ -32,7 +32,7 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = w
-	perr := runPreview([]string{"-o", previewDir2, "-pdf", pdfPath, "-json", hwpxPath})
+	perr := runPreview([]string{"-o", previewDir2, "-png", "-pdf", pdfPath, "-json", hwpxPath})
 	_ = w.Close()
 	os.Stdout = orig
 	var buf bytes.Buffer
@@ -47,6 +47,12 @@ func TestPreviewComposeAndStrictValidate(t *testing.T) {
 	}
 	if !out.Structure.OK || out.Layout.EstimatedPages < 2 || out.PageReview.Status != "not_verified" {
 		t.Fatalf("unexpected preview output: %+v", out)
+	}
+	if len(out.PNGFiles) < 2 {
+		t.Fatalf("expected png_files in preview JSON, got %+v", out.PNGFiles)
+	}
+	if _, err := os.Stat(filepath.Join(previewDir2, "page-01.png")); err != nil {
+		t.Fatalf("preview PNG missing: %v", err)
 	}
 	if _, err := os.Stat(pdfPath); err != nil {
 		t.Fatalf("preview PDF missing: %v", err)
